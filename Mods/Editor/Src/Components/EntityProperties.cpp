@@ -160,8 +160,7 @@ bool Editor::DrawEntityToolbar(ZEntityRef p_Entity, ZSpatialEntity* p_Spatial) {
         OnSelectEntity({}, false, std::nullopt);
     }
 
-    // Only spawned entities can be destroyed.
-    if (m_SpawnedEntities.contains(p_Entity) && s_ToolbarButton(ICON_MD_DELETE, "Destroy entity")) {
+    if (CanDestroyInEditor(p_Entity) && s_ToolbarButton(ICON_MD_DELETE, "Destroy entity")) {
         OnDestroyEntity(p_Entity, std::nullopt);
     }
 
