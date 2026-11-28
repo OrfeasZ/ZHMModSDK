@@ -83,8 +83,7 @@ void Editor::DrawEntityManipulator(bool p_HasFocus) {
             OnSelectEntity({}, false, std::nullopt);
         }
 
-        // Only spawned entities can be destroyed.
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete) && m_SpawnedEntities.contains(m_SelectedEntity)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete) && CanDestroyInEditor(m_SelectedEntity)) {
             OnDestroyEntity(m_SelectedEntity, std::nullopt);
         }
 

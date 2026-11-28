@@ -130,8 +130,10 @@ void Editor::SetPropertyValueInternal(
                 .OldValue = MakeHistoryValue(s_OldValue),
                 .NewValue = MakeHistoryValue(p_Value),
             },
-            .ClientId = p_ClientId,
         });
+    }
+    else if (p_Mode == ChangeMode::External) {
+        DropPropertyHistory(p_Entity, p_PropertyId);
     }
 
     m_Server.OnEntityPropertySet(p_Entity, p_PropertyId, std::move(p_ClientId));
@@ -216,8 +218,10 @@ void Editor::SetEntityTransformInternal(
                 .OldTransform = s_OldTransform,
                 .NewTransform = s_SpatialEntity->GetObjectToWorldMatrix(),
             },
-            .ClientId = p_ClientId,
         });
+    }
+    else if (p_Mode == ChangeMode::External) {
+        DropTransformHistory(p_Entity);
     }
 
     m_Server.OnEntityTransformChanged(p_Entity, std::move(p_ClientId));
@@ -238,6 +242,34 @@ void Editor::SetEntityNameInternal(
         }
 
         m_EntityNames[p_Entity] = p_Name;
+
+        if (const auto s_It = m_CachedEntityTreeMap.find(p_Entity); s_It != m_CachedEntityTreeMap.end()) {
+            const auto& s_Node = s_It->second;
+            const auto [_, s_Id, s_Marker] = SplitEntityTreeNodeName(s_Node->Name);
+            auto s_NewNodeName = s_Id.empty()
+                                     ? p_Name
+                                     : std::format("{} ({}){}", p_Name, s_Id, s_Marker);
+
+            const auto s_Parent = s_Node->Parent.lock();
+            s_Node->RemoveFromParent();
+            s_Node->Name = std::move(s_NewNodeName);
+
+            if (s_Parent) {
+                s_Parent->Children.insert({ s_Node->Name, s_Node });
+            }
+
+            if (s_Node->Mirror) {
+                const auto s_MirrorParent = s_Node->Mirror->Parent.lock();
+                s_Node->Mirror->RemoveFromParent();
+                s_Node->Mirror->Name = s_Node->Name;
+
+                if (s_MirrorParent) {
+                    s_MirrorParent->Children.insert({ s_Node->Mirror->Name, s_Node->Mirror });
+                }
+            }
+
+            m_EntityTreeRowsDirty = true;
+        }
     }
 
     if (p_Mode == ChangeMode::Commit) {
@@ -247,8 +279,10 @@ void Editor::SetEntityNameInternal(
                 .OldName = std::move(s_OldName),
                 .NewName = p_Name,
             },
-            .ClientId = p_ClientId,
         });
+    }
+    else if (p_Mode == ChangeMode::External) {
+        DropNameHistory(p_Entity);
     }
 
     m_Server.OnEntityNameChanged(p_Entity, std::move(p_ClientId));
