@@ -404,14 +404,14 @@ std::string Editor::FormatQneTransformAsJson(const QneTransform& p_Transform, co
     };
 
     return fmt::format(
-        "{{\"rotation\":{{\"x\":{},\"y\":{},\"z\":{}}},"
-        "\"position\":{{\"x\":{},\"y\":{},\"z\":{}}}}}",
-        s_Format(p_Transform.Rotation.x),
-        s_Format(p_Transform.Rotation.y),
-        s_Format(p_Transform.Rotation.z),
+        "{{\"position\":{{\"x\":{},\"y\":{},\"z\":{}}},"
+        "\"rotation\":{{\"x\":{},\"y\":{},\"z\":{}}}}}",
         s_Format(p_Transform.Position.x),
         s_Format(p_Transform.Position.y),
-        s_Format(p_Transform.Position.z)
+        s_Format(p_Transform.Position.z),
+        s_Format(p_Transform.Rotation.x),
+        s_Format(p_Transform.Rotation.y),
+        s_Format(p_Transform.Rotation.z)
     );
 }
 
