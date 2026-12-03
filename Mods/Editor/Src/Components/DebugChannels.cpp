@@ -1500,30 +1500,36 @@ void Editor::GetDebugEntities(const std::shared_ptr<EntityTreeNode>& p_EntityTre
         m_DebugEntityTypeIds[DebugEntityTypeName::ParticleGlobalAttractorEntity]
     )) {
         if (EntityIDMatches(s_ParticleGlobalAttractorEntity, p_EntityTreeNode->EntityId)) {
+            AddGizmoEntity(p_EntityTreeNode->Entity, "ZParticleGlobalAttractorEntity", DEBUGCHANNEL_PARTICLES, "m_pHelper");
         }
     }
     else if (auto s_ParticleKillVolumeEntity = p_EntityTreeNode->Entity.QueryInterface<ZParticleKillVolumeEntity>(
         m_DebugEntityTypeIds[DebugEntityTypeName::ParticleKillVolumeEntity]
     )) {
         if (EntityIDMatches(s_ParticleKillVolumeEntity, p_EntityTreeNode->EntityId)) {
+            AddGizmoEntity(p_EntityTreeNode->Entity, "ZParticleKillVolumeEntity", DEBUGCHANNEL_PARTICLES, "m_pHelper");
         }
     }
     else if (auto s_GateEntity = p_EntityTreeNode->Entity.QueryInterface<ZGateEntity>(
         m_DebugEntityTypeIds[DebugEntityTypeName::GateEntity]
     )) {
         if (EntityIDMatches(s_GateEntity, p_EntityTreeNode->EntityId)) {
+            AddGizmoEntity(p_EntityTreeNode->Entity, "ZGateEntity", DEBUGCHANNEL_PARTITIONING, "m_pHelper");
+            AddGizmoEntity(p_EntityTreeNode->Entity, "ZGateEntity", DEBUGCHANNEL_PARTITIONING, "m_pHelperClosed");
         }
     }
     else if (auto s_OccluderEntity = p_EntityTreeNode->Entity.QueryInterface<ZOccluderEntity>(
         m_DebugEntityTypeIds[DebugEntityTypeName::OccluderEntity]
     )) {
         if (EntityIDMatches(s_OccluderEntity, p_EntityTreeNode->EntityId)) {
+            AddGizmoEntity(p_EntityTreeNode->Entity, "ZOccluderEntity", DEBUGCHANNEL_PARTITIONING, "m_pHelper");
         }
     }
     else if (auto s_DecalsSpawnEntity = p_EntityTreeNode->Entity.QueryInterface<ZDecalsSpawnEntity>(
         m_DebugEntityTypeIds[DebugEntityTypeName::DecalsSpawnEntity]
     )) {
         if (EntityIDMatches(s_DecalsSpawnEntity, p_EntityTreeNode->EntityId)) {
+            AddGizmoEntity(p_EntityTreeNode->Entity, "ZDecalsSpawnEntity", DEBUGCHANNEL_DECALS, "m_pHelper");
         }
     }
     else if (auto s_StaticDecalEntity = p_EntityTreeNode->Entity.QueryInterface<ZStaticDecalEntity>(
