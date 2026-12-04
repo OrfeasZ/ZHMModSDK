@@ -465,6 +465,26 @@ public:
      * @return True if the resource IDs are available, false otherwise.
      */
     virtual bool AreResourceIDsLoaded() = 0;
+
+    /**
+     * Load entity resources from RT JSON and their meta JSON. This makes them available
+     * to the engine for spawning.
+     * @param p_FactoryJson The TEMP RT JSON string.
+     * @param p_FactoryMetaJson The TEMP meta JSON string.
+     * @param p_BlueprintJson The TBLU RT JSON string.
+     * @param p_BlueprintMetaJson The TBLU meta JSON string.
+     * @param p_BlueprintFactoryOut The resulting blueprint factory resource.
+     * @param p_FactoryOut The resulting factory resource.
+     * @return True if the resources were loaded successfully, false otherwise.
+     */
+    virtual bool LoadRtEntity(
+        const ZString& p_FactoryJson,
+        const ZString& p_FactoryMetaJson,
+        const ZString& p_BlueprintJson,
+        const ZString& p_BlueprintMetaJson,
+        TResourcePtr<ZTemplateEntityBlueprintFactory>& p_BlueprintFactoryOut,
+        TResourcePtr<ZTemplateEntityFactory>& p_FactoryOut
+    ) = 0;
 };
 
 /**

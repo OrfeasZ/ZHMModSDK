@@ -27,6 +27,7 @@
 #include "Glacier/ZSequence.h"
 #include "Glacier/ZCover.h"
 #include "Glacier/ZCollision.h"
+#include "Glacier/ZSpatialEntity.h"
 
 #include "IPluginInterface.h"
 #include "IconsMaterialDesign.h"
@@ -38,6 +39,8 @@
 #include "Components/SpawnSafety.h"
 #include "Properties/Curve.h"
 #include "Widgets.h"
+
+inline constexpr uint32_t c_TransformPropertyId = Hash::Crc32("m_mTransform");
 
 struct QneTransform {
     SVector3 Position;
@@ -68,6 +71,7 @@ public:
         const std::string& p_QnJson, uint64_t p_EntityId, std::string p_Name, std::optional<std::string> p_ClientId
     );
     void CreateEntityResources(const std::string& p_QnJson, std::optional<std::string> p_ClientId);
+    void CreateSubEntities(const std::vector<SubEntityToCreate>& p_Entities, std::optional<std::string> p_ClientId);
     void DestroyEntity(EntitySelector p_Selector, std::optional<std::string> p_ClientId);
     void SetEntityName(EntitySelector p_Selector, std::string p_Name, std::optional<std::string> p_ClientId);
     void SetEntityProperty(
@@ -81,6 +85,7 @@ public:
     void UnlockEntityTree() { m_CachedEntityTreeMutex.unlock_shared(); }
     std::string GetEntityName(ZEntityRef p_Entity, bool p_WithID = true);
     ZEntityRef FindEntity(EntitySelector p_Selector);
+    std::optional<ZRuntimeResourceID> GetSpawnedEntityOwnerTblu(ZEntityRef p_Entity);
     static std::string GetCollisionHash(auto p_SelectedEntity);
     void FindMeshes(
         bool p_OnlyCollidableMeshes, const std::function<void(std::vector<NavKitMeshEntity>&, std::map<std::string,
@@ -104,7 +109,9 @@ private:
         Preview,
         Commit,
         // Applies like a commit but doesn't add a history entry. Used by undo, redo and cancelled drags.
-        Revert
+        Revert,
+        // A client is responsible for it's own history, so we drop the entries it overwrites.
+        External
     };
 
     // Queued previews with the same key replace each other, so only the latest value is applied.
@@ -142,17 +149,28 @@ private:
         bool IsCommitted() const { return CommitSerial != 0; }
     };
 
+    struct SpawnedKey {
+        std::optional<ZRuntimeResourceID> OwnerTblu;
+        uint64_t EntityId = 0;
+
+        bool operator==(const SpawnedKey& p_Other) const = default;
+    };
+
     // Entities in a spawned tree get new refs when an undo spawns the tree again, so we find
-    // those by the root's entity ID and their position in ForEachEntityInTree.
+    // those by the root's key and their position in ForEachEntityInTree.
     struct HistoryTarget {
         ZEntityRef Entity;
-        std::optional<uint64_t> SpawnedRootId;
+        std::optional<SpawnedKey> SpawnedRoot;
         size_t TreeIndex = 0;
+
+        bool operator==(const HistoryTarget& p_Other) const = default;
     };
 
     struct HistoryValue {
         ZObjectRef Value;
-        std::optional<HistoryTarget> EntityRef;
+
+        // One per ref in an entity ref or an array of them. A null ref has an empty target.
+        std::optional<std::vector<HistoryTarget>> EntityRefs;
     };
 
     struct SpawnInfo {
@@ -161,6 +179,9 @@ private:
         uint64_t EntityId = 0;
         SMatrix Transform;
         bool IsAsset = false;
+        std::optional<ZRuntimeResourceID> OwnerTblu;
+
+        SpawnedKey Key() const { return { OwnerTblu, EntityId }; }
     };
 
     struct PropertyHistoryEntry {
@@ -188,6 +209,7 @@ private:
 
     struct DestroyHistoryEntry {
         SpawnInfo Spawn;
+        std::vector<PropertyHistoryEntry> ClearedReferences;
     };
 
     struct HistoryEntry {
@@ -198,7 +220,6 @@ private:
             SpawnHistoryEntry,
             DestroyHistoryEntry
         > Change;
-        std::optional<std::string> ClientId;
     };
 
     void QueueChange(const ChangeKey& p_Key, ChangeMode p_Mode, std::function<void()> p_Apply);
@@ -216,8 +237,15 @@ private:
     std::optional<ZObjectRef> ResolveHistoryValue(const HistoryValue& p_Value);
     ZEntityRef SpawnEntityInternal(const SpawnInfo& p_Spawn);
     void PushHistory(HistoryEntry p_Entry);
+    void DropHistory(const std::function<bool(const HistoryEntry&)>& p_ShouldDrop);
+    void DropPropertyHistory(ZEntityRef p_Entity, uint32_t p_PropertyId);
+    void DropTransformHistory(ZEntityRef p_Entity);
+    void DropNameHistory(ZEntityRef p_Entity);
+    void DropSpawnedRootHistory(const SpawnedKey& p_SpawnedRoot);
     bool ApplyHistoryEntry(const HistoryEntry& p_Entry, bool p_IsUndo);
-    void ReplayHistory(uint64_t p_SpawnedRootId);
+    bool DestroyHistorySpawn(const SpawnInfo& p_Spawn);
+    bool RespawnHistorySpawn(const SpawnInfo& p_Spawn, bool p_ReplayEdits);
+    void ReplayHistory(const SpawnedKey& p_SpawnedRoot);
     void Undo();
     void Redo();
     void StepHistory(std::deque<HistoryEntry>& p_From, std::deque<HistoryEntry>& p_To, bool p_IsUndo);
@@ -464,12 +492,21 @@ private:
         std::optional<TResourcePtr<ZTemplateEntityFactory>> Factory;
         bool IsAsset = false;
 
+        // Reported to clients and matched by selectors in place of the generated TBLU.
+        std::optional<ZRuntimeResourceID> OwnerTblu;
+
         SpawnedTree Tree;
+
+        SpawnedKey Key() const { return { OwnerTblu, Entity->GetType()->m_nEntityID }; }
 
         int DeleteReadyFrames = 0;
 
         std::vector<ZEntityRef> PhysicsFrozenEntities;
         double PhysicsFreezeSeconds = 1.0;
+
+        // Spawned dynamic, so the room system places it, then switched to the requested behaviour.
+        std::optional<ZSpatialEntity::ERoomBehaviour> PendingRoomBehaviour;
+        int RoomBehaviourFrames = 0;
     };
 
     struct AssetSpawnRequest {
@@ -486,17 +523,20 @@ private:
     };
 
     void AddSpawnedEntity(SpawnedEntity p_SpawnedEntity, const std::string& p_Name, std::optional<std::string> p_ClientId);
+    void ForgetSpawnedEntityOwner(ZEntityRef p_Entity);
     SpawnInfo MakeSpawnInfo(const SpawnedEntity& p_SpawnedEntity);
     void OnAssetItemDropped(const AssetItem& p_Item, SVector2 p_ScreenPosition);
     void UpdateAssetSpawns();
     void SpawnAssetItem(const PendingAssetSpawn& p_Spawn);
     void UpdatePhysicsFreezes(double p_DeltaSeconds);
+    void UpdatePendingRoomBehaviours();
     static bool IsReadyToDestroy(SpawnedEntity& p_SpawnedEntity);
     void UpdateEntitiesToDestroy();
 
     void OnSelectEntity(ZEntityRef p_Entity, bool p_ShouldScrollToEntity, std::optional<std::string> p_ClientId);
     void SelectEntityInternal(ZEntityRef p_Entity, bool p_ShouldScrollToEntity, std::optional<std::string> p_ClientId);
     void OnDestroyEntity(ZEntityRef p_Entity, std::optional<std::string> p_ClientId);
+    bool CanDestroyInEditor(ZEntityRef p_Entity);
     void DestroyEntityInternal(ZEntityRef p_Entity, std::optional<std::string> p_ClientId, ChangeMode p_Mode);
     void RemoveEntityFromTree(ZEntityRef p_Entity);
     void DestroyEntityNodeInternal(const std::shared_ptr<EntityTreeNode>& p_NodeToRemove, std::optional<std::string> p_ClientId);
@@ -523,6 +563,14 @@ private:
     );
     static ZObjectRef GetPropertyValue(ZEntityRef p_Entity, const SPropertyData* p_Property);
     static ZObjectRef MakeEntityRefValue(STypeID* p_Type, ZEntityRef p_Entity);
+    static ZObjectRef MakeEntityRefArrayValue(STypeID* p_Type, const std::vector<ZEntityRef>& p_Entities);
+    static ZObjectRef MakeEntityRefsValue(STypeID* p_Type, const std::vector<ZEntityRef>& p_Entities);
+    static std::optional<std::vector<ZEntityRef>> GetEntityRefsFromValue(const ZObjectRef& p_Value);
+    ZEntityRef FindSpawnedRoot(ZEntityRef p_Entity);
+    std::vector<ZEntityRef> FindSpawnedChildren(ZEntityRef p_Root);
+    bool IsEntityInSpawnedTree(ZEntityRef p_Entity);
+    void TrackSpawnedEntityReference(ZEntityRef p_Entity, uint32_t p_PropertyId, const ZObjectRef& p_Value);
+    std::vector<PropertyHistoryEntry> ClearReferencesToTree(const SpawnedTree& p_Tree);
     void OnSignalEntityPin(
         ZEntityRef p_Entity,
         const std::string& p_Pin,
@@ -1077,6 +1125,10 @@ private:
     const EntityTreeNode* m_EntityTreeMenuNode = nullptr;
 
     std::unordered_map<ZEntityRef, SpawnedEntity> m_SpawnedEntities;
+
+    // Mirrors SpawnedEntity::OwnerTblu, so event writers can read it without the entity tree lock.
+    std::shared_mutex m_SpawnedEntityOwnersMutex;
+    std::unordered_map<ZEntityRef, ZRuntimeResourceID> m_SpawnedEntityOwners;
     EntityTreeDeleter m_EntityTreeDeleter;
 
     std::mutex m_AssetSpawnRequestsMutex;
@@ -1212,6 +1264,8 @@ private:
 
     // Only used on the update thread.
     std::vector<EditStart> m_EditStarts;
+    // Entity refs the editor pointed into spawned trees, which the game won't clear on delete.
+    std::vector<ChangeKey> m_SpawnedEntityReferences;
 
     std::optional<ActiveEdit> m_PropertyEdit;
     std::optional<ActiveEdit> m_GizmoEdit;

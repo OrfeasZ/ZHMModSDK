@@ -66,6 +66,13 @@ std::shared_ptr<EntityTreeNode> Editor::RemoveEntityTreeNode(const ZEntityRef p_
     m_CachedEntityTreeMap.erase(s_NodeIt);
     EraseEntityTreeNodeById(m_CachedEntityTreeNodesById, s_Node);
 
+    if (s_Node->Mirror) {
+        s_Node->Mirror->RemoveFromParent();
+        m_OpenEntityTreeNodes.erase(s_Node->Mirror.get());
+        m_FilteredEntityTreeNodes.erase(s_Node->Mirror.get());
+        s_Node->Mirror.reset();
+    }
+
     return s_Node;
 }
 
@@ -630,6 +637,10 @@ bool Editor::ShouldOpenForScroll(const EntityTreeNode& p_Node) const {
     }
 
     for (const auto& [_, s_Child] : p_Node.Children) {
+        if (s_Child->IsMirror) {
+            continue;
+        }
+
         if (s_Child->Entity == m_SelectedEntity ||
             (s_Child->Entity && m_SelectedEntity.IsAnyParent(s_Child->Entity))) {
             return true;
@@ -646,7 +657,7 @@ void Editor::DrawSpawnedEntityContextMenu(const EntityTreeNode& p_Node, const bo
 
     m_EntityTreeMenuNode = &p_Node;
 
-    if (!p_IsSpawnedEntitiesNode && ImGui::MenuItem("Delete")) {
+    if (!p_IsSpawnedEntitiesNode && ImGui::MenuItem("Delete", nullptr, false, CanDestroyInEditor(p_Node.Entity))) {
         OnDestroyEntity(p_Node.Entity, std::nullopt);
     }
 
@@ -690,7 +701,7 @@ void Editor::AddEntityTreeRows(
 
     // Nodes after the selected one are not opened.
     if (p_OpenForScroll && p_SelectedRow < 0) {
-        if (p_Node->Entity == m_SelectedEntity) {
+        if (p_Node->Entity == m_SelectedEntity && !p_Node->IsMirror) {
             p_SelectedRow = s_RowIndex;
         }
         else if (ShouldOpenForScroll(*p_Node)) {
@@ -891,7 +902,7 @@ bool Editor::RenderEntityRow(const EntityTreeRow& p_Row, bool& p_OpenStateChange
     if (s_IsSelected) {
         s_Flags |= ImGuiTreeNodeFlags_Selected;
 
-        if (m_ScrollToEntity) {
+        if (m_ScrollToEntity && !s_Node->IsMirror) {
             ImGui::SetScrollHereY();
             m_ScrollToEntity = false;
         }
@@ -908,6 +919,9 @@ bool Editor::RenderEntityRow(const EntityTreeRow& p_Row, bool& p_OpenStateChange
 
     if (s_IsDirectMatch) {
         ImGui::PushStyleColor(ImGuiCol_Text, c_HighlightTextColor);
+    }
+    else if (s_Node->IsMirror && !s_IsPendingDeletion) {
+        ImGui::PushStyleColor(ImGuiCol_Text, c_SecondaryTextColor);
     }
 
     ImGui::SetNextItemOpen(
@@ -979,7 +993,7 @@ bool Editor::RenderEntityRow(const EntityTreeRow& p_Row, bool& p_OpenStateChange
         }
     }
 
-    if (s_IsDirectMatch) {
+    if (s_IsDirectMatch || (s_Node->IsMirror && !s_IsPendingDeletion)) {
         ImGui::PopStyleColor();
     }
 
@@ -990,11 +1004,11 @@ bool Editor::RenderEntityRow(const EntityTreeRow& p_Row, bool& p_OpenStateChange
     if (!s_IsPendingDeletion) {
         if (ImGui::IsItemFocused() && !s_IsSelected) {
             if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Space))
-                OnSelectEntity(s_Entity, false, std::nullopt);
+                OnSelectEntity(s_Entity, s_Node->IsMirror, std::nullopt);
         }
 
         if (ImGui::IsItemClicked()) {
-            OnSelectEntity(s_Entity, false, std::nullopt);
+            OnSelectEntity(s_Entity, s_Node->IsMirror, std::nullopt);
         }
 
         if (s_IsSpawnedEntitiesNode || s_IsSpawnedEntity) {
@@ -1646,8 +1660,25 @@ void Editor::OnDestroyEntity(ZEntityRef p_Entity, std::optional<std::string> p_C
     });
 }
 
+// GK doesn't handle delete writeback yet, so block it to prevent weirdness.
+// Deleting an entity also deletes the spawned entities under it.
+bool Editor::CanDestroyInEditor(const ZEntityRef p_Entity) {
+    return m_SpawnedEntities.contains(p_Entity) && !GetSpawnedEntityOwnerTblu(p_Entity) &&
+        std::ranges::all_of(FindSpawnedChildren(p_Entity), [&](const ZEntityRef p_Child) {
+            return CanDestroyInEditor(p_Child);
+        });
+}
+
 void Editor::DestroyEntityInternal(ZEntityRef p_Entity, std::optional<std::string> p_ClientId, const ChangeMode p_Mode) {
     assert(std::this_thread::get_id() == m_UpdateThreadId);
+
+    if (p_Mode == ChangeMode::Commit && !CanDestroyInEditor(p_Entity)) {
+        if (GetSpawnedEntityOwnerTblu(p_Entity)) {
+            Logger::Warn("[Editor] Entities created by a client can only be deleted by that client.");
+        }
+
+        return;
+    }
 
     // The game can only delete the entities it created as a whole, so the editor only deletes
     // spawned entities. A second delete of the same entity can also still be in the queue.
@@ -1657,11 +1688,30 @@ void Editor::DestroyEntityInternal(ZEntityRef p_Entity, std::optional<std::strin
         return;
     }
 
-    if (p_Mode == ChangeMode::Commit) {
-        PushHistory({ .Change = DestroyHistoryEntry { MakeSpawnInfo(s_It->second) }, .ClientId = p_ClientId });
+    // Spawned children point at their logical parent, which the game doesn't clear.
+    std::vector<ZEntityRef> s_Children;
+
+    {
+        std::shared_lock s_Lock(m_CachedEntityTreeMutex);
+        s_Children = FindSpawnedChildren(p_Entity);
     }
 
-    m_Server.OnEntityDestroying(p_Entity->GetType()->m_nEntityID, std::move(p_ClientId));
+    for (const ZEntityRef s_Child : s_Children) {
+        DestroyEntityInternal(s_Child, std::nullopt, ChangeMode::External);
+    }
+
+    auto s_ClearedReferences = ClearReferencesToTree(s_It->second.Tree);
+
+    if (p_Mode == ChangeMode::Commit) {
+        PushHistory({
+            .Change = DestroyHistoryEntry { MakeSpawnInfo(s_It->second), std::move(s_ClearedReferences) },
+        });
+    }
+    else if (p_Mode == ChangeMode::External) {
+        DropSpawnedRootHistory(s_It->second.Key());
+    }
+
+    m_Server.OnEntityDestroying(p_Entity->GetType()->m_nEntityID, s_It->second.OwnerTblu, std::move(p_ClientId));
 
     // Spawned entities wait until their tree can be deleted. We take them out of the spawned
     // entities immediately, so a spawn with the same entity ID doesn't find this one.
@@ -1673,6 +1723,7 @@ void Editor::DestroyEntityInternal(ZEntityRef p_Entity, std::optional<std::strin
 
         m_EntityNames.erase(p_Entity);
         s_SpawnedEntity.emplace(std::move(m_SpawnedEntities.extract(s_It).mapped()));
+        ForgetSpawnedEntityOwner(p_Entity);
 
         RemoveEntityFromTree(p_Entity);
     }
@@ -1741,6 +1792,7 @@ void Editor::DestroyEntityNodeInternal(
     }
 
     const uint64_t s_EntityId = p_NodeToRemove->EntityId;
+    const auto s_OwnerTblu = p_NodeToRemove->Entity ? GetSpawnedEntityOwnerTblu(p_NodeToRemove->Entity) : std::nullopt;
 
     std::scoped_lock s_Lock(m_CachedEntityTreeMutex);
 
@@ -1751,6 +1803,7 @@ void Editor::DestroyEntityNodeInternal(
         RemoveEntityTreeNode(p_NodeToRemove->Entity);
         m_EntityNames.erase(p_NodeToRemove->Entity);
         m_SpawnedEntities.erase(p_NodeToRemove->Entity);
+        ForgetSpawnedEntityOwner(p_NodeToRemove->Entity);
 
         if (m_SelectedEntity == p_NodeToRemove->Entity) {
             m_SelectedEntity = {};
@@ -1793,7 +1846,7 @@ void Editor::DestroyEntityNodeInternal(
     p_NodeToRemove->RemoveFromParent();
     m_EntityTreeRowsDirty = true;
 
-    m_Server.OnEntityDestroying(s_EntityId, std::move(p_ClientId));
+    m_Server.OnEntityDestroying(s_EntityId, s_OwnerTblu, std::move(p_ClientId));
 }
 
 DEFINE_PLUGIN_DETOUR(

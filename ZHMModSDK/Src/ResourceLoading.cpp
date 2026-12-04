@@ -581,15 +581,43 @@ bool ModSDK::LoadQnEntity(
         return false;
     }
 
-    Logger::Debug("Converted from QN to RT! Generating BIN1 resources from RT JSON...");
+    Logger::Debug("Converted from QN to RT!");
+
+    const std::string s_FactoryJson {s_QnData->factory_json};
+    const std::string s_FactoryMetaJson {s_QnData->factory_meta_json};
+    const std::string s_BlueprintJson {s_QnData->blueprint_json};
+    const std::string s_BlueprintMetaJson {s_QnData->blueprint_meta_json};
+
+    free_qn_converted_data(s_QnData);
+
+    return LoadRtEntity(
+        s_FactoryJson, s_FactoryMetaJson, s_BlueprintJson, s_BlueprintMetaJson, p_BlueprintFactoryOut, p_FactoryOut
+    );
+}
+
+bool ModSDK::LoadRtEntity(
+    const ZString& p_FactoryJson,
+    const ZString& p_FactoryMetaJson,
+    const ZString& p_BlueprintJson,
+    const ZString& p_BlueprintMetaJson,
+    TResourcePtr<ZTemplateEntityBlueprintFactory>& p_BlueprintFactoryOut,
+    TResourcePtr<ZTemplateEntityFactory>& p_FactoryOut
+) {
+    Logger::Debug("Generating BIN1 resources from RT JSON...");
 
     struct SGenerateContext {
-        QnConvertedData* QnData;
+        std::string_view FactoryJson;
+        std::string_view BlueprintJson;
         ResourceMem* TempMem;
         ResourceMem* TbluMem;
     };
 
-    SGenerateContext s_Context { s_QnData, nullptr, nullptr };
+    SGenerateContext s_Context {
+        std::string_view(p_FactoryJson.c_str(), p_FactoryJson.size()),
+        std::string_view(p_BlueprintJson.c_str(), p_BlueprintJson.size()),
+        nullptr,
+        nullptr
+    };
 
     // ResourceLib uses huge stack frames (especially in debug builds) that overflow the game
     // thread's stack, so we generate the resources on a thread with a bigger stack.
@@ -600,14 +628,14 @@ bool ModSDK::LoadQnEntity(
             auto* s_Context = static_cast<SGenerateContext*>(p_Param);
 
             s_Context->TempMem = HM3_GetGeneratorForResource("TEMP")->FromJsonStringToResourceMem(
-                s_Context->QnData->factory_json,
-                strlen(s_Context->QnData->factory_json),
+                s_Context->FactoryJson.data(),
+                s_Context->FactoryJson.size(),
                 false
             );
 
             s_Context->TbluMem = HM3_GetGeneratorForResource("TBLU")->FromJsonStringToResourceMem(
-                s_Context->QnData->blueprint_json,
-                strlen(s_Context->QnData->blueprint_json),
+                s_Context->BlueprintJson.data(),
+                s_Context->BlueprintJson.size(),
                 false
             );
 
@@ -624,14 +652,16 @@ bool ModSDK::LoadQnEntity(
     const auto s_ResourceTempMem = s_Context.TempMem;
     const auto s_ResourceTbluMem = s_Context.TbluMem;
 
-    std::string s_FactoryMetaJson {s_QnData->factory_meta_json};
-    std::string s_BlueprintMetaJson {s_QnData->blueprint_meta_json};
-
-    // Free the QN data.
-    free_qn_converted_data(s_QnData);
-
     if (!s_ResourceTbluMem || !s_ResourceTempMem) {
         Logger::Error("Failed to generate editor resources.");
+
+        if (s_ResourceTempMem) {
+            HM3_GetGeneratorForResource("TEMP")->FreeResourceMem(s_ResourceTempMem);
+        }
+
+        if (s_ResourceTbluMem) {
+            HM3_GetGeneratorForResource("TBLU")->FreeResourceMem(s_ResourceTbluMem);
+        }
 
         return false;
     }
@@ -639,7 +669,7 @@ bool ModSDK::LoadQnEntity(
     Logger::Debug("Creating TBLU resource...");
 
     auto [s_TbluIndex, s_TbluId] = LoadResourceFromBIN1(
-        s_ResourceTbluMem, s_BlueprintMetaJson,
+        s_ResourceTbluMem, std::string_view(p_BlueprintMetaJson.c_str(), p_BlueprintMetaJson.size()),
         [&p_BlueprintFactoryOut, s_ResourceTbluMem](ZResourcePending* r) {
         const bool s_IsInstalled = Functions::ZTemplateBlueprintInstaller_Install->Call(nullptr, r);
 
@@ -655,7 +685,7 @@ bool ModSDK::LoadQnEntity(
     Logger::Debug("Creating TEMP resource...");
 
     auto [s_TempIndex, s_TempId] = LoadResourceFromBIN1(
-        s_ResourceTempMem, s_FactoryMetaJson,
+        s_ResourceTempMem, std::string_view(p_FactoryMetaJson.c_str(), p_FactoryMetaJson.size()),
         [&p_FactoryOut, s_ResourceTempMem](ZResourcePending* r) {
         const bool s_IsInstalled = Functions::ZTemplateInstaller_Install->Call(nullptr, r);
 
