@@ -47,7 +47,7 @@ interface PropertyValue {
     // The type of the property value.
     type: string;
 
-    // The data of the property, as it would appear in RT JSON.
+    // The data of the property, as it would appear in RT JSON. Entity references are instead EntitySelector objects
     data: unknown;
 }
 
@@ -68,7 +68,8 @@ interface EditorEntity {
 // spawned by the game based on that blueprint.
 // Otherwise, the entity will be looked up
 // in the collection of entities spawned by the editor at runtime.
-type EntitySelector = GameEntity | EditorEntity;
+// `exposedEntity` selects the entity that the selected entity exposes under that name instead.
+type EntitySelector = (GameEntity | EditorEntity) & { exposedEntity?: string };
 
 
 interface EntityBaseData {
@@ -93,6 +94,48 @@ interface EntityData extends EntityBaseData {
     relativeTransform?: Transform;
     properties: Record<PropertyName, PropertyValue>;
     interfaces: string[];
+}
+
+// An entity reference property value in a sub-entity to create.
+type SubEntityReferenceValue =
+    { type: 'SEntityTemplateReference'; data: EntitySelector | null }
+    | { type: 'TArray<SEntityTemplateReference>'; data: (EntitySelector | null)[] };
+
+type SubEntityPropertyValue = (PropertyValue | SubEntityReferenceValue) & {
+    postInit?: boolean;
+};
+
+interface SubEntityToCreate {
+    id: EntityId;
+
+    // The blueprint (TBLU) of the template this entity belongs to. When set, the entity is reported as
+    // `{ id, source: "game", tblu }` and can be selected that way, as well as with `{ id, source: "editor" }`.
+    tblu?: ResourceId;
+
+    // The logical parent. It can be another entity in the same request.
+    parent: EntitySelector;
+
+    name: string;
+    factory: ResourceId;
+    blueprint: ResourceId;
+
+    properties: Record<PropertyName, SubEntityPropertyValue>;
+
+    // Pins are not applied yet.
+
+    // Only connections from entities outside the request are listed, connections between the same request appear in the source's `outboundPins`.
+    inboundPins?: PinConnectionToCreate[];
+    outboundPins?: PinConnectionToCreate[];
+}
+
+interface PinConnectionToCreate {
+    from: EntitySelector;
+    fromPin: PropertyName | number;
+
+    to: EntitySelector;
+    toPin: PropertyName | number;
+
+    value?: PropertyValue | SubEntityReferenceValue;
 }
 
 type GameEntityDetails = GameEntity & EntityData;
@@ -157,6 +200,12 @@ declare namespace EditorRequests {
         name: string;
     }
 
+    interface CreateSubEntities {
+        type: 'createSubEntities';
+
+        entities: SubEntityToCreate[];
+    }
+
     interface CreateEntityResources {
         type: 'createEntityResources';
 
@@ -188,7 +237,7 @@ declare namespace EditorRequests {
         entity: EntitySelector;
 
         // The name or id of the property to set.
-        property: string | number;
+        property: PropertyName | number;
 
         // The new value to give to the property, as it would appear in RT JSON.
         // For entity properties, provide an [EntitySelector] object or [null].
@@ -202,7 +251,7 @@ declare namespace EditorRequests {
         entity: EntitySelector;
 
         // The name or id of the pin to signal.
-        pin: string | number;
+        pin: PropertyName | number;
 
         // `true` if an output pin should be signaled, `false` if an input pin should be signaled.
         output: boolean;
@@ -254,6 +303,7 @@ type EditorRequest =
     | EditorRequests.SetEntityTransform
     | EditorRequests.SpawnEntity
     | EditorRequests.SpawnQnEntity
+    | EditorRequests.CreateSubEntities
     | EditorRequests.CreateEntityResources
     | EditorRequests.DestroyEntity
     | EditorRequests.SetEntityName

@@ -307,6 +307,15 @@ public:
 
     bool AreResourceIDsLoaded() override;
 
+    bool LoadRtEntity(
+        const ZString& p_FactoryJson,
+        const ZString& p_FactoryMetaJson,
+        const ZString& p_BlueprintJson,
+        const ZString& p_BlueprintMetaJson,
+        TResourcePtr<ZTemplateEntityBlueprintFactory>& p_BlueprintFactoryOut,
+        TResourcePtr<ZTemplateEntityFactory>& p_FactoryOut
+    ) override;
+
     // A byte patch of game code, found by pattern and checked against the original bytes before it is applied.
     struct SCodePatch {
         const char* Name;

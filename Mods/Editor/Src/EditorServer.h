@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
+#include <optional>
+#include <vector>
 
 #include "EntityTreeNode.h"
 
@@ -19,6 +21,38 @@ struct EntitySelector {
     uint64_t EntityId;
     std::optional<ZRuntimeResourceID> TbluHash;
     std::optional<std::string> PrimHash;
+    std::optional<std::string> ExposedEntity;
+};
+
+struct SubEntityProperty {
+    uint32_t PropertyId;
+    std::string Type;
+    std::string DataJson;
+    bool PostInit = false;
+
+    // Resource properties hold real resource ids, which become TEMP reference indices.
+    std::optional<std::vector<ZRuntimeResourceID>> Resources;
+    bool IsArray = false;
+
+    // ZResourceID holds a resource path instead of a reference index.
+    bool IsResourcePath = false;
+};
+
+struct SubEntityReference {
+    uint32_t PropertyId;
+    std::vector<std::optional<EntitySelector>> Targets;
+    bool IsArray = false;
+};
+
+struct SubEntityToCreate {
+    uint64_t EntityId;
+    std::optional<ZRuntimeResourceID> OwnerTblu;
+    EntitySelector Parent;
+    std::string Name;
+    ZRuntimeResourceID Factory;
+    ZRuntimeResourceID Blueprint;
+    std::vector<SubEntityProperty> Properties;
+    std::vector<SubEntityReference> References;
 };
 
 class EditorServer {
@@ -38,7 +72,9 @@ public:
     void OnEntityNameChanged(ZEntityRef p_Entity, std::optional<std::string> p_ByClient);
     void OnEntityPropertySet(ZEntityRef p_Entity, uint32_t p_PropertyId, std::optional<std::string> p_ByClient);
     void OnEntitySpawned(ZEntityRef p_Entity, std::optional<std::string> p_ByClient);
-    void OnEntityDestroying(uint64_t p_EntityId, std::optional<std::string> p_ByClient);
+    void OnEntityDestroying(
+        uint64_t p_EntityId, std::optional<ZRuntimeResourceID> p_OwnerTblu, std::optional<std::string> p_ByClient
+    );
     void OnSceneLoading(const std::string& p_Scene, const std::vector<std::string>& p_Bricks);
     void OnSceneClearing(bool p_FullyUnloadScene);
     void OnEntityTreeRebuilt();
@@ -106,6 +142,7 @@ private:
     static void WriteTransform(std::ostream& p_Stream, SMatrix p_Transform);
     static void WritePropertyName(std::ostream& p_Stream, SPropertyData* p_Property);
     static void WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SPropertyData* p_Property);
+    static void WriteEntityRefSelector(std::ostream& p_Stream, ZEntityRef p_Entity);
 
 public:
     static EntitySelector ReadEntitySelector(simdjson::ondemand::value p_Selector);
@@ -115,6 +152,9 @@ public:
     static SMatrix ReadTransform(simdjson::ondemand::value p_Transform);
     static ZRuntimeResourceID ReadResourceId(simdjson::ondemand::value p_ResourceId);
     static uint64_t ReadEntityId(simdjson::ondemand::value p_EntityId);
+    static uint32_t ReadPropertyId(std::string_view p_Name);
+    static uint32_t ReadPropertyId(simdjson::ondemand::value p_Id);
+    static std::vector<SubEntityToCreate> ReadSubEntitiesToCreate(simdjson::ondemand::array p_Entities);
 
 private:
     void PublishEvent(std::string p_Event, std::optional<std::string> p_IgnoreClient);

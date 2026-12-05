@@ -38,6 +38,11 @@ void Editor::AddSpawnedEntity(
 
         m_EntityNames[s_Entity] = p_Name;
 
+        if (p_SpawnedEntity.OwnerTblu) {
+            std::unique_lock s_OwnersLock(m_SpawnedEntityOwnersMutex);
+            m_SpawnedEntityOwners[s_Entity] = *p_SpawnedEntity.OwnerTblu;
+        }
+
         m_SpawnedEntities.emplace(s_Entity, std::move(p_SpawnedEntity));
 
         if (m_CachedEntityTree && m_CachedEntityTreeMap.size() > 0) {
@@ -47,6 +52,139 @@ void Editor::AddSpawnedEntity(
     }
 
     m_Server.OnEntitySpawned(s_Entity, std::move(p_ClientId));
+}
+
+void Editor::ForgetSpawnedEntityOwner(ZEntityRef p_Entity) {
+    std::unique_lock s_Lock(m_SpawnedEntityOwnersMutex);
+    m_SpawnedEntityOwners.erase(p_Entity);
+}
+
+std::optional<ZRuntimeResourceID> Editor::GetSpawnedEntityOwnerTblu(ZEntityRef p_Entity) {
+    std::shared_lock s_Lock(m_SpawnedEntityOwnersMutex);
+
+    if (const auto s_It = m_SpawnedEntityOwners.find(p_Entity); s_It != m_SpawnedEntityOwners.end()) {
+        return s_It->second;
+    }
+
+    return std::nullopt;
+}
+
+// Needs m_CachedEntityTreeMutex.
+ZEntityRef Editor::FindSpawnedRoot(const ZEntityRef p_Entity) {
+    for (const auto& [s_Root, s_SpawnedEntity] : m_SpawnedEntities) {
+        if (s_SpawnedEntity.Tree.Entities.contains(p_Entity.m_pObj)) {
+            return s_Root;
+        }
+    }
+
+    return {};
+}
+
+bool Editor::IsEntityInSpawnedTree(const ZEntityRef p_Entity) {
+    std::shared_lock s_Lock(m_CachedEntityTreeMutex);
+
+    return static_cast<bool>(FindSpawnedRoot(p_Entity));
+}
+
+// Spawned roots whose logical parent is in the given root's tree. Needs m_CachedEntityTreeMutex.
+std::vector<ZEntityRef> Editor::FindSpawnedChildren(const ZEntityRef p_Root) {
+    const auto s_It = m_SpawnedEntities.find(p_Root);
+
+    if (s_It == m_SpawnedEntities.end()) {
+        return {};
+    }
+
+    std::vector<ZEntityRef> s_Children;
+
+    for (const ZEntityRef s_Entity : m_SpawnedEntities | std::views::keys) {
+        if (s_Entity != p_Root && s_It->second.Tree.Entities.contains(s_Entity.GetLogicalParent().m_pObj)) {
+            s_Children.push_back(s_Entity);
+        }
+    }
+
+    return s_Children;
+}
+
+void Editor::TrackSpawnedEntityReference(
+    const ZEntityRef p_Entity, const uint32_t p_PropertyId, const ZObjectRef& p_Value
+) {
+    const ChangeKey s_Key { p_Entity, p_PropertyId };
+    const auto s_Targets = GetEntityRefsFromValue(p_Value);
+
+    if (s_Targets && !std::ranges::contains(m_SpawnedEntityReferences, s_Key) &&
+        std::ranges::any_of(*s_Targets, [&](const ZEntityRef p_Target) { return IsEntityInSpawnedTree(p_Target); })) {
+        m_SpawnedEntityReferences.push_back(s_Key);
+    }
+}
+
+// A single ref into the tree is cleared and an array loses its refs into the tree. Returns what
+// was cleared, so undoing the destroy can point the properties at the new tree.
+std::vector<Editor::PropertyHistoryEntry> Editor::ClearReferencesToTree(const SpawnedTree& p_Tree) {
+    std::vector<PropertyHistoryEntry> s_Cleared;
+    std::vector<ChangeKey> s_Kept;
+
+    for (const ChangeKey& s_Key : std::exchange(m_SpawnedEntityReferences, {})) {
+        const ZEntityRef s_Entity = s_Key.Entity;
+
+        if (p_Tree.Entities.contains(s_Entity.m_pObj) || !IsEntityInTree(s_Entity)) {
+            continue;
+        }
+
+        const SPropertyData* s_Property = s_Entity->GetType()->FindProperty(*s_Key.PropertyId);
+
+        if (!s_Property) {
+            continue;
+        }
+
+        const ZObjectRef s_Value = GetPropertyValue(s_Entity, s_Property);
+        const auto s_Targets = GetEntityRefsFromValue(s_Value);
+
+        if (!s_Targets) {
+            continue;
+        }
+
+        std::vector<ZEntityRef> s_Remaining;
+
+        std::ranges::copy_if(*s_Targets, std::back_inserter(s_Remaining), [&](const ZEntityRef p_Target) {
+            return !p_Tree.Entities.contains(p_Target.m_pObj);
+        });
+
+        if (std::ranges::any_of(s_Remaining, [&](const ZEntityRef p_Target) { return IsEntityInSpawnedTree(p_Target); })) {
+            s_Kept.push_back(s_Key);
+        }
+
+        if (s_Remaining.size() == s_Targets->size()) {
+            continue;
+        }
+
+        try {
+            const PropertyHistoryEntry s_Reference {
+                .Target = MakeHistoryTarget(s_Entity),
+                .PropertyId = *s_Key.PropertyId,
+                .OldValue = MakeHistoryValue(s_Value),
+                .NewValue = MakeHistoryValue(MakeEntityRefsValue(s_Value.GetTypeID(), s_Remaining)),
+            };
+
+            SetPropertyValueInternal(
+                s_Entity, s_Reference.PropertyId, s_Reference.NewValue.Value, std::nullopt, ChangeMode::Revert
+            );
+            s_Cleared.push_back(s_Reference);
+        }
+        catch (const std::exception& p_Exception) {
+            Logger::Warn(
+                "[Editor] Skipping the clear of property {:08x} on {:016x}: {}", *s_Key.PropertyId,
+                s_Entity->GetType()->m_nEntityID, p_Exception.what()
+            );
+        }
+    }
+
+    for (const ChangeKey& s_Key : s_Kept) {
+        if (!std::ranges::contains(m_SpawnedEntityReferences, s_Key)) {
+            m_SpawnedEntityReferences.push_back(s_Key);
+        }
+    }
+
+    return s_Cleared;
 }
 
 // Needs m_CachedEntityTreeMutex.
@@ -67,15 +205,38 @@ void Editor::ReparentSpawnedEntity(
     }
 
     const auto& s_NewParent = s_SpawnedEntitiesNode->second;
+    const auto& s_EntityNode = s_Node->second;
 
-    if (s_Node->second->Parent.lock() == s_NewParent) {
+    if (s_EntityNode->Parent.lock() == s_NewParent || s_EntityNode->Mirror) {
         return;
     }
 
-    s_Node->second->RemoveFromParent();
+    const ZEntityRef s_LogicalParent = p_Entity.GetLogicalParent();
 
-    s_NewParent->Children.insert({ s_Node->second->Name, s_Node->second });
-    s_Node->second->Parent = s_NewParent;
+    if (s_LogicalParent && s_LogicalParent != s_SceneNode->first) {
+        auto s_Mirror = std::make_shared<EntityTreeNode>(
+            s_EntityNode->Name,
+            s_EntityNode->EntityType,
+            s_EntityNode->EntityId,
+            s_EntityNode->BlueprintFactory,
+            s_EntityNode->BlueprintFactoryType,
+            s_EntityNode->ReferencedBlueprintFactory,
+            s_EntityNode->ReferencedBlueprintFactoryType,
+            s_EntityNode->Entity,
+            s_EntityNode->IsDynamicEntity
+        );
+        s_Mirror->IsMirror = true;
+        s_Mirror->Parent = s_NewParent;
+
+        s_NewParent->Children.insert({ s_Mirror->Name, s_Mirror });
+        s_EntityNode->Mirror = std::move(s_Mirror);
+        return;
+    }
+
+    s_EntityNode->RemoveFromParent();
+
+    s_NewParent->Children.insert({ s_EntityNode->Name, s_EntityNode });
+    s_EntityNode->Parent = s_NewParent;
 }
 
 void Editor::OnAssetItemDropped(const AssetItem& p_Item, SVector2 p_ScreenPosition) {
@@ -202,6 +363,19 @@ void Editor::UpdatePhysicsFreezes(double p_DeltaSeconds) {
     }
 }
 
+void Editor::UpdatePendingRoomBehaviours() {
+    std::shared_lock s_Lock(m_CachedEntityTreeMutex);
+
+    for (auto& s_SpawnedEntity : m_SpawnedEntities | std::views::values) {
+        if (!s_SpawnedEntity.PendingRoomBehaviour || --s_SpawnedEntity.RoomBehaviourFrames > 0) {
+            continue;
+        }
+
+        s_SpawnedEntity.Entity.SetProperty("m_eRoomBehaviour", *s_SpawnedEntity.PendingRoomBehaviour);
+        s_SpawnedEntity.PendingRoomBehaviour.reset();
+    }
+}
+
 // Wait one more frame after the tree is no longer in use, because an item spawner's item is
 // still pending registration with ZDistanceConditionManager in the frame it's created.
 bool Editor::IsReadyToDestroy(SpawnedEntity& p_SpawnedEntity) {
@@ -213,8 +387,17 @@ bool Editor::IsReadyToDestroy(SpawnedEntity& p_SpawnedEntity) {
 void Editor::UpdateEntitiesToDestroy() {
     std::scoped_lock s_Lock(m_EntityDestructionMutex);
 
+    // Children are queued before their logical parent, which they point at until they're deleted.
+    std::unordered_set<ZEntityType**> s_WaitingParents;
+
     std::erase_if(m_EntitiesToDestroy, [&](SpawnedEntity& p_SpawnedEntity) {
-        if (!IsReadyToDestroy(p_SpawnedEntity)) {
+        const bool s_IsReady = IsReadyToDestroy(p_SpawnedEntity);
+        const bool s_HasWaitingChild = std::ranges::any_of(s_WaitingParents, [&](ZEntityType** p_Parent) {
+            return p_SpawnedEntity.Tree.Entities.contains(p_Parent);
+        });
+
+        if (!s_IsReady || s_HasWaitingChild) {
+            s_WaitingParents.insert(p_SpawnedEntity.Entity.GetLogicalParent().m_pObj);
             return false;
         }
 

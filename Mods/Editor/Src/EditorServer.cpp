@@ -163,6 +163,13 @@ void EditorServer::OnMessage(WebSocket* p_Socket, std::string_view p_Message) no
             }
         );
     }
+    else if (s_Type == "createSubEntities") {
+        auto s_Entities = ReadSubEntitiesToCreate(s_JsonMsg["entities"].get_array());
+
+        QueueRequest(s_ClientId, s_MessageId, [s_ClientId, s_Entities = std::move(s_Entities)] {
+            Plugin()->CreateSubEntities(s_Entities, s_ClientId);
+        });
+    }
     else if (s_Type == "createEntityResources") {
         QueueRequest(
             s_ClientId,
@@ -186,16 +193,7 @@ void EditorServer::OnMessage(WebSocket* p_Socket, std::string_view p_Message) no
         });
     }
     else if (s_Type == "setEntityProperty") {
-        int32_t s_PropertyId;
-
-        if (s_JsonMsg["property"].type() == simdjson::ondemand::json_type::number) {
-            s_PropertyId = s_JsonMsg["property"];
-        }
-        else {
-            std::string_view s_PropertyName = s_JsonMsg["property"];
-            s_PropertyId = Hash::Crc32(s_PropertyName.data(), s_PropertyName.size());
-        }
-
+        const uint32_t s_PropertyId = ReadPropertyId(s_JsonMsg["property"].value());
         const auto s_Selector = ReadEntitySelector(s_JsonMsg["entity"]);
         std::string s_Value(simdjson::to_json_string(s_JsonMsg["value"]).value());
 
@@ -204,16 +202,7 @@ void EditorServer::OnMessage(WebSocket* p_Socket, std::string_view p_Message) no
         });
     }
     else if (s_Type == "signalEntityPin") {
-        int32_t s_PinId;
-
-        if (s_JsonMsg["pin"].type() == simdjson::ondemand::json_type::number) {
-            s_PinId = s_JsonMsg["pin"];
-        }
-        else {
-            std::string_view s_PinName = s_JsonMsg["pin"];
-            s_PinId = Hash::Crc32(s_PinName.data(), s_PinName.size());
-        }
-
+        const uint32_t s_PinId = ReadPropertyId(s_JsonMsg["pin"].value());
         const auto s_Selector = ReadEntitySelector(s_JsonMsg["entity"]);
         const bool s_Output = s_JsonMsg["output"];
 
@@ -540,7 +529,9 @@ void EditorServer::OnEntitySpawned(ZEntityRef p_Entity, std::optional<std::strin
     PublishEvent(s_Event.str(), std::nullopt);
 }
 
-void EditorServer::OnEntityDestroying(uint64_t p_EntityId, std::optional<std::string> p_ByClient) {
+void EditorServer::OnEntityDestroying(
+    uint64_t p_EntityId, std::optional<ZRuntimeResourceID> p_OwnerTblu, std::optional<std::string> p_ByClient
+) {
     if (!m_Enabled) {
         Logger::Info("[Editor] EditorServer disabled. Skipping OnEntityDestroying.");
         return;
@@ -552,6 +543,10 @@ void EditorServer::OnEntityDestroying(uint64_t p_EntityId, std::optional<std::st
 
     s_Event << write_json("type") << ":" << write_json("entityDestroying") << ",";
     s_Event << write_json("entityId") << ":" << write_json(std::format("{:016x}", p_EntityId));
+
+    if (p_OwnerTblu) {
+        s_Event << "," << write_json("tblu") << ":" << write_json(std::format("{:016X}", p_OwnerTblu->GetID()));
+    }
 
     s_Event << "}";
 
@@ -896,6 +891,18 @@ namespace {
 
         return TemplateSubEntity { s_TemplateFactory, s_TemplateIndex };
     }
+
+    std::optional<ZRuntimeResourceID> GetReportedTblu(ZEntityRef p_Entity, IEntityBlueprintFactory* p_Factory) {
+        if (const auto s_OwnerTblu = Plugin()->GetSpawnedEntityOwnerTblu(p_Entity)) {
+            return s_OwnerTblu;
+        }
+
+        if (p_Factory) {
+            return static_cast<ZEntityBlueprintFactoryBase*>(p_Factory)->m_ridResource;
+        }
+
+        return std::nullopt;
+    }
 }
 
 void EditorServer::SendEntityList(
@@ -933,7 +940,7 @@ void EditorServer::SendEntityList(
         }
 
         // The special nodes only group their children and have no real entity.
-        if (!s_Node->Entity || Plugin()->IsSpecialEntityTreeNode(s_Node->Entity)) {
+        if (!s_Node->Entity || s_Node->IsMirror || Plugin()->IsSpecialEntityTreeNode(s_Node->Entity)) {
             continue;
         }
 
@@ -947,7 +954,10 @@ void EditorServer::SendEntityList(
         s_EventStream << write_json("id") << ":" << write_json(std::format("{:016x}", s_Node->EntityId)) << ",";
         s_EventStream << write_json("source") << ":" << write_json("game") << ",";
         s_EventStream << write_json("tblu") << ":" << write_json(
-            std::format("{:016X}", s_Node->BlueprintFactory.GetID())
+            std::format(
+                "{:016X}",
+                Plugin()->GetSpawnedEntityOwnerTblu(s_Node->Entity).value_or(s_Node->BlueprintFactory).GetID()
+            )
         ) << ",";
         s_EventStream << write_json("type") << ":" << write_json(
             (*s_Node->Entity->GetType()->m_pInterfaceData)[0].m_Type->GetTypeInfo()->pszTypeName
@@ -1133,7 +1143,7 @@ void EditorServer::WriteEntityIdentity(std::ostream& p_Stream, ZEntityRef p_Enti
         if (const auto s_SubEntity = FindTemplateSubEntity(s_Factory, p_Entity->GetType()->m_nEntityID)) {
             p_Stream << write_json("name") << ":" << write_json(s_SubEntity->Name()) << ",";
             p_Stream << write_json("tblu") << ":" << write_json(
-                std::format("{:016X}", static_cast<ZEntityBlueprintFactoryBase*>(s_Factory)->m_ridResource.GetID())
+                std::format("{:016X}", GetReportedTblu(p_Entity, s_Factory)->GetID())
             ) << ",";
         }
     }
@@ -1611,12 +1621,12 @@ void EditorServer::WriteEntityDetails(std::ostream& p_Stream, ZEntityRef p_Entit
         if (const auto s_SubEntity = FindTemplateSubEntity(s_Factory, p_Entity->GetType()->m_nEntityID)) {
             p_Stream << write_json("name") << ":" << write_json(s_SubEntity->Name()) << ",";
         }
+    }
 
+    if (const auto s_Tblu = GetReportedTblu(p_Entity, s_Factory)) {
         p_Stream << write_json("source") << ":" << write_json("game") << ",";
 
-        p_Stream << write_json("tblu") << ":" << write_json(
-            std::format("{:016X}", static_cast<ZEntityBlueprintFactoryBase*>(s_Factory)->m_ridResource.GetID())
-        ) << ",";
+        p_Stream << write_json("tblu") << ":" << write_json(std::format("{:016X}", s_Tblu->GetID())) << ",";
     }
     else {
         // TODO: Name.
@@ -1838,34 +1848,8 @@ void EditorServer::WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SP
             return;
         }
 
-        p_Stream << "{" << write_json("id") << ":" << write_json(
-            std::format("{:016x}", s_EntityData->m_entityRef->GetType()->m_nEntityID)
-        ) << ",";
-
-        const auto s_Factory = GetDefiningBlueprintFactory(s_EntityData->m_entityRef);
-
-        if (s_Factory) {
-            const auto s_EntityId = s_EntityData->m_entityRef->GetType()->m_nEntityID;
-
-            if (const auto s_SubEntity = FindTemplateSubEntity(s_Factory, s_EntityId)) {
-                p_Stream << write_json("name") << ":" << write_json(s_SubEntity->Name()) << ",";
-            }
-
-            p_Stream << write_json("source") << ":" << write_json("game") << ",";
-
-            p_Stream << write_json("tblu") << ":" << write_json(
-                std::format("{:016X}", static_cast<ZEntityBlueprintFactoryBase*>(s_Factory)->m_ridResource.GetID())
-            ) << ",";
-        }
-        else {
-            // TODO: Name.
-            p_Stream << write_json("source") << ":" << write_json("editor") << ",";
-        }
-
-        // Write type and interfaces.
-        auto s_Interfaces = (*s_EntityData->m_entityRef->GetType()->m_pInterfaceData);
-
-        p_Stream << write_json("type") << ":" << write_json(s_Interfaces[0].m_Type->GetTypeInfo()->pszTypeName) << "}}";
+        WriteEntityRefSelector(p_Stream, s_EntityData->m_entityRef);
+        p_Stream << "}";
 
         s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo()->m_pTypeFunctions->destruct(s_Data);
         (*Globals::MemoryManager)->m_pNormalAllocator->Free(s_Data);
@@ -1895,9 +1879,7 @@ void EditorServer::WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SP
                 const auto* s_EntityRef = reinterpret_cast<const ZEntityRef*>(s_Iterator);
 
                 if (*s_EntityRef) {
-                    p_Stream << write_json(
-                        std::format("{:016x}", (*s_EntityRef)->GetType()->m_nEntityID)
-                    );
+                    WriteEntityRefSelector(p_Stream, *s_EntityRef);
                 }
                 else {
                     p_Stream << "null";
@@ -1905,6 +1887,9 @@ void EditorServer::WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SP
             }
 
             p_Stream << "]}";
+
+            s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo()->m_pTypeFunctions->destruct(s_Data);
+            (*Globals::MemoryManager)->m_pNormalAllocator->Free(s_Data);
         }
         else {
             auto s_JsonProperty = HM3_GameStructToJson(s_TypeName.c_str(), s_Data, s_TypeSize);
@@ -1937,28 +1922,50 @@ void EditorServer::WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SP
     }
 }
 
-EntitySelector EditorServer::ReadEntitySelector(simdjson::ondemand::value p_Selector) {
-    const std::string_view s_IdString = p_Selector["id"];
-    const auto s_Id64 = std::stoull(std::string(s_IdString), nullptr, 16);
+void EditorServer::WriteEntityRefSelector(std::ostream& p_Stream, ZEntityRef p_Entity) {
+    const auto s_EntityId = p_Entity->GetType()->m_nEntityID;
 
-    auto s_TbluField = p_Selector.find_field("tblu");
+    p_Stream << "{" << write_json("id") << ":" << write_json(std::format("{:016x}", s_EntityId)) << ",";
 
-    if (s_TbluField.error() == simdjson::SUCCESS) {
-        const std::string_view s_TbluString = s_TbluField;
-        const auto s_Tblu64 = std::stoull(std::string(s_TbluString), nullptr, 16);
+    const auto s_Factory = GetDefiningBlueprintFactory(p_Entity);
 
-        return {
-            .EntityId = s_Id64,
-            .TbluHash = std::make_optional(s_Tblu64),
-            .PrimHash = std::nullopt,
-        };
+    if (s_Factory) {
+        if (const auto s_SubEntity = FindTemplateSubEntity(s_Factory, s_EntityId)) {
+            p_Stream << write_json("name") << ":" << write_json(s_SubEntity->Name()) << ",";
+        }
     }
 
-    return {
-        .EntityId = s_Id64,
-        .TbluHash = std::nullopt,
-        .PrimHash = std::nullopt,
+    if (const auto s_Tblu = GetReportedTblu(p_Entity, s_Factory)) {
+        p_Stream << write_json("source") << ":" << write_json("game") << ",";
+        p_Stream << write_json("tblu") << ":" << write_json(std::format("{:016X}", s_Tblu->GetID())) << ",";
+    }
+    else {
+        // TODO: Name.
+        p_Stream << write_json("source") << ":" << write_json("editor") << ",";
+    }
+
+    const auto& s_Interfaces = *p_Entity->GetType()->m_pInterfaceData;
+    p_Stream << write_json("type") << ":" << write_json(s_Interfaces[0].m_Type->GetTypeInfo()->pszTypeName) << "}";
+}
+
+EntitySelector EditorServer::ReadEntitySelector(simdjson::ondemand::value p_Selector) {
+    const std::string_view s_IdString = p_Selector["id"];
+
+    EntitySelector s_Selector {
+        .EntityId = std::stoull(std::string(s_IdString), nullptr, 16),
     };
+
+    if (auto s_TbluField = p_Selector.find_field_unordered("tblu"); s_TbluField.error() == simdjson::SUCCESS) {
+        const std::string_view s_TbluString = s_TbluField;
+        s_Selector.TbluHash = std::stoull(std::string(s_TbluString), nullptr, 16);
+    }
+
+    if (auto s_ExposedField = p_Selector.find_field_unordered("exposedEntity");
+        s_ExposedField.error() == simdjson::SUCCESS) {
+        s_Selector.ExposedEntity = std::string(std::string_view(s_ExposedField));
+    }
+
+    return s_Selector;
 }
 
 std::vector<EntitySelector> EditorServer::ReadPrimEntitySelectors(simdjson::ondemand::array p_Selector) {
@@ -2021,6 +2028,164 @@ ZRuntimeResourceID EditorServer::ReadResourceId(simdjson::ondemand::value p_Reso
 uint64_t EditorServer::ReadEntityId(simdjson::ondemand::value p_EntityId) {
     const std::string_view s_IdString = p_EntityId;
     return std::stoull(std::string(s_IdString), nullptr, 16);
+}
+
+uint32_t EditorServer::ReadPropertyId(std::string_view p_Name) {
+    if (p_Name.size() == 9 && p_Name.starts_with('~')) {
+        return static_cast<uint32_t>(std::stoul(std::string(p_Name.substr(1)), nullptr, 16));
+    }
+
+    return Hash::Crc32(p_Name.data(), p_Name.size());
+}
+
+uint32_t EditorServer::ReadPropertyId(simdjson::ondemand::value p_Id) {
+    if (p_Id.type() == simdjson::ondemand::json_type::number) {
+        return static_cast<uint32_t>(p_Id.get_uint64().value());
+    }
+
+    return ReadPropertyId(std::string_view(p_Id));
+}
+
+namespace {
+    std::optional<ZRuntimeResourceID> ReadRuntimeResourceIdParts(simdjson::dom::element p_Value) {
+        static const std::string s_TypeName(ZHMTypeName<ZRuntimeResourceID>);
+        const std::string s_Json = simdjson::minify(p_Value);
+        ZRuntimeResourceID s_Id;
+
+        if (!HM3_JsonToGameStruct(s_TypeName.c_str(), s_Json.data(), s_Json.size(), &s_Id, sizeof(s_Id))) {
+            return std::nullopt;
+        }
+
+        return s_Id;
+    }
+
+    // Reads ids in { m_IDHigh, m_IDLow } form. ZResourceID values can also be in their RT { m_uri } form.
+    std::optional<std::vector<ZRuntimeResourceID>> ReadResourceIds(const std::string& p_DataJson, const bool p_IsArray) {
+        simdjson::dom::parser s_Parser;
+        const simdjson::dom::element s_Data = s_Parser.parse(p_DataJson);
+        std::vector<ZRuntimeResourceID> s_Ids;
+
+        if (!p_IsArray) {
+            const auto s_Id = ReadRuntimeResourceIdParts(s_Data);
+
+            if (!s_Id) {
+                return std::nullopt;
+            }
+
+            s_Ids.push_back(*s_Id);
+            return s_Ids;
+        }
+
+        for (const simdjson::dom::element s_Element : s_Data.get_array()) {
+            const auto s_Id = ReadRuntimeResourceIdParts(s_Element);
+
+            if (!s_Id) {
+                return std::nullopt;
+            }
+
+            s_Ids.push_back(*s_Id);
+        }
+
+        return s_Ids;
+    }
+
+    std::optional<EntitySelector> ReadOptionalEntitySelector(simdjson::ondemand::value p_Value) {
+        const bool s_IsNull = p_Value.is_null();
+
+        if (s_IsNull) {
+            return std::nullopt;
+        }
+
+        return EditorServer::ReadEntitySelector(p_Value);
+    }
+}
+
+std::vector<SubEntityToCreate> EditorServer::ReadSubEntitiesToCreate(simdjson::ondemand::array p_Entities) {
+    std::vector<SubEntityToCreate> s_Entities;
+
+    for (simdjson::ondemand::value s_EntityJson : p_Entities) {
+        SubEntityToCreate s_Entity {
+            .EntityId = ReadEntityId(s_EntityJson["id"]),
+        };
+
+        if (auto s_Tblu = s_EntityJson.find_field_unordered("tblu"); s_Tblu.error() == simdjson::SUCCESS) {
+            simdjson::ondemand::value s_TbluValue = s_Tblu.value();
+            const bool s_IsNull = s_TbluValue.is_null();
+
+            if (!s_IsNull) {
+                s_Entity.OwnerTblu = ReadResourceId(s_TbluValue);
+            }
+        }
+
+        s_Entity.Parent = ReadEntitySelector(s_EntityJson["parent"]);
+        s_Entity.Name = std::string(std::string_view(s_EntityJson["name"]));
+        s_Entity.Factory = ReadResourceId(s_EntityJson["factory"]);
+        s_Entity.Blueprint = ReadResourceId(s_EntityJson["blueprint"]);
+
+        for (auto s_Field : s_EntityJson["properties"].get_object()) {
+            const std::string_view s_Name = s_Field.unescaped_key();
+            const uint32_t s_PropertyId = ReadPropertyId(s_Name);
+            simdjson::ondemand::value s_PropertyJson = s_Field.value();
+
+            const std::string s_PropertyType { std::string_view(s_PropertyJson["type"]) };
+
+            bool s_PostInit = false;
+
+            if (auto s_PostInitField = s_PropertyJson.find_field_unordered("postInit");
+                s_PostInitField.error() == simdjson::SUCCESS) {
+                s_PostInit = s_PostInitField.get_bool();
+            }
+
+            simdjson::ondemand::value s_Data = s_PropertyJson["data"];
+
+            if (s_PropertyType == ZHMTypeName<SEntityTemplateReference>) {
+                s_Entity.References.push_back({
+                    .PropertyId = s_PropertyId,
+                    .Targets = { ReadOptionalEntitySelector(s_Data) },
+                });
+            }
+            else if (s_PropertyType == ZHMTypeName<TArray<SEntityTemplateReference>>) {
+                SubEntityReference s_Reference { .PropertyId = s_PropertyId, .IsArray = true };
+
+                for (simdjson::ondemand::value s_Target : s_Data.get_array()) {
+                    s_Reference.Targets.push_back(ReadOptionalEntitySelector(s_Target));
+                }
+
+                s_Entity.References.push_back(std::move(s_Reference));
+            }
+            else {
+                SubEntityProperty s_Property {
+                    .PropertyId = s_PropertyId,
+                    .Type = s_PropertyType,
+                    .DataJson = std::string(simdjson::to_json_string(s_Data).value()),
+                    .PostInit = s_PostInit,
+                };
+
+                const bool s_IsPathArray = s_PropertyType == ZHMTypeName<TArray<ZResourceID>>;
+                const bool s_IsIdArray = s_PropertyType == ZHMTypeName<TArray<ZRuntimeResourceID>>;
+                const bool s_IsPath = s_IsPathArray || s_PropertyType == ZHMTypeName<ZResourceID>;
+                const bool s_IsId = s_IsIdArray || s_PropertyType == ZHMTypeName<ZRuntimeResourceID>;
+
+                if (s_IsPath || s_IsId) {
+                    s_Property.IsArray = s_IsPathArray || s_IsIdArray;
+                    s_Property.Resources = ReadResourceIds(s_Property.DataJson, s_Property.IsArray);
+                    s_Property.IsResourcePath = s_IsPath;
+
+                    if (!s_Property.Resources && !s_Property.IsResourcePath) {
+                        throw std::runtime_error(
+                            std::format("Property {} must hold {{ m_IDHigh, m_IDLow }} resource ids.", s_Name)
+                        );
+                    }
+                }
+
+                s_Entity.Properties.push_back(std::move(s_Property));
+            }
+        }
+
+        s_Entities.push_back(std::move(s_Entity));
+    }
+
+    return s_Entities;
 }
 
 // Events are built on the thread that changed the entity, and only published on the server thread.
