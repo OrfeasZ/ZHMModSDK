@@ -1,61 +1,85 @@
 #pragma once
 
-struct EntityNameCompare {
-    struct Parsed {
-        std::string m_Base;
-        bool m_HasNumber = false;
-        int m_Number = 0;
-    };
+#include <string>
+#include <cctype>
 
+struct EntityNameCompare {
     static std::string StripSuffix(const std::string& p_String) {
         const size_t s_Position = p_String.find(" (");
 
-        return (s_Position == std::string::npos) ? p_String : p_String.substr(0, s_Position);
-    }
-
-    static Parsed Parse(const std::string& p_String) {
-        Parsed s_Parsed;
-        const std::string s_Name = StripSuffix(p_String);
-
-        const size_t s_End = s_Name.size();
-        size_t s_Position = s_End;
-
-        while (s_Position > 0 && std::isdigit(static_cast<unsigned char>(s_Name[s_Position - 1]))) {
-            --s_Position;
-        }
-
-        if (s_Position < s_End) {
-            s_Parsed.m_Base = s_Name.substr(0, s_Position);
-            s_Parsed.m_Number = std::stoi(s_Name.substr(s_Position));
-            s_Parsed.m_HasNumber = true;
-        }
-        else {
-            s_Parsed.m_Base = s_Name;
-        }
-
-        return s_Parsed;
+        return s_Position == std::string::npos ? p_String : p_String.substr(0, s_Position);
     }
 
     bool operator()(const std::string& p_A, const std::string& p_B) const {
-        Parsed s_ParsedA = Parse(p_A);
-        Parsed s_ParsedB = Parse(p_B);
+        const std::string s_A = StripSuffix(p_A);
+        const std::string s_B = StripSuffix(p_B);
 
-        if (s_ParsedA.m_Base == s_ParsedB.m_Base) {
-            if (s_ParsedA.m_HasNumber && s_ParsedB.m_HasNumber) {
-                return s_ParsedA.m_Number < s_ParsedB.m_Number;
+        size_t s_I = 0;
+        size_t s_J = 0;
+
+        while (s_I < s_A.size() && s_J < s_B.size()) {
+            if (std::isdigit(static_cast<uint8_t>(s_A[s_I])) &&
+                std::isdigit(static_cast<uint8_t>(s_B[s_J]))) {
+
+                size_t s_EndA = s_I;
+                size_t s_EndB = s_J;
+
+                while (s_EndA < s_A.size() &&
+                    std::isdigit(static_cast<uint8_t>(s_A[s_EndA]))) {
+                    ++s_EndA;
+                }
+
+                while (s_EndB < s_B.size() &&
+                    std::isdigit(static_cast<uint8_t>(s_B[s_EndB]))) {
+                    ++s_EndB;
+                }
+
+                // Ignore leading zeros for numeric comparison.
+                while (s_I < s_EndA && s_A[s_I] == '0') {
+                    ++s_I;
+                }
+
+                while (s_J < s_EndB && s_B[s_J] == '0') {
+                    ++s_J;
+                }
+
+                const size_t s_LengthA = s_EndA - s_I;
+                const size_t s_LengthB = s_EndB - s_J;
+
+                if (s_LengthA != s_LengthB) {
+                    return s_LengthA < s_LengthB;
+                }
+
+                const int s_Result = s_A.compare(
+                    s_I, s_LengthA,
+                    s_B, s_J, s_LengthB
+                );
+
+                if (s_Result != 0) {
+                    return s_Result < 0;
+                }
+
+                s_I = s_EndA;
+                s_J = s_EndB;
             }
+            else {
+                if (s_A[s_I] != s_B[s_J]) {
+                    return s_A[s_I] < s_B[s_J];
+                }
 
-            if (!s_ParsedA.m_HasNumber && s_ParsedB.m_HasNumber) {
-                return true;
+                ++s_I;
+                ++s_J;
             }
-
-            if (s_ParsedA.m_HasNumber && !s_ParsedB.m_HasNumber) {
-                return false;
-            }
-
-            return p_A < p_B;
         }
 
-        return s_ParsedA.m_Base < s_ParsedB.m_Base;
+        if (s_I < s_A.size()) {
+            return false;
+        }
+
+        if (s_J < s_B.size()) {
+            return true;
+        }
+
+        return p_A < p_B;
     }
 };
