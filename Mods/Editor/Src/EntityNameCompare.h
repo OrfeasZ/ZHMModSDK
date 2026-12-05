@@ -50,7 +50,7 @@ struct EntityNameCompare {
                     return s_LengthA < s_LengthB;
                 }
 
-                const int s_Result = s_A.compare(
+                const int32_t s_Result = s_A.compare(
                     s_I, s_LengthA,
                     s_B, s_J, s_LengthB
                 );
@@ -63,8 +63,11 @@ struct EntityNameCompare {
                 s_J = s_EndB;
             }
             else {
-                if (s_A[s_I] != s_B[s_J]) {
-                    return s_A[s_I] < s_B[s_J];
+                const int32_t s_CharA = std::tolower(static_cast<uint8_t>(s_A[s_I]));
+                const int32_t s_CharB = std::tolower(static_cast<uint8_t>(s_B[s_J]));
+
+                if (s_CharA != s_CharB) {
+                    return s_CharA < s_CharB;
                 }
 
                 ++s_I;
