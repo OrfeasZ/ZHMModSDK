@@ -626,14 +626,19 @@ void ScaleformInspector::RenderDisplayObjectHighlight(
 
     const auto& s_ViewportMatrix = p_Movie->ViewportMatrix;
     const auto& s_Viewport = p_Movie->mViewport;
+    const ImVec2 s_ViewportPosition = ImGui::GetMainViewport()->Pos;
 
     const auto s_Transform = [&](float p_X, float p_Y) {
         const ImVec2 s_WorldPoint = TransformPoint(s_WorldMatrix, p_X, p_Y);
 
-        ImVec2 s_ScreenPoint = TransformPoint(s_ViewportMatrix, s_WorldPoint.x, s_WorldPoint.y);
+        ImVec2 s_ScreenPoint = TransformPoint(
+            s_ViewportMatrix,
+            s_WorldPoint.x,
+            s_WorldPoint.y
+        );
 
-        s_ScreenPoint.x += s_Viewport.Left;
-        s_ScreenPoint.y += s_Viewport.Top;
+        s_ScreenPoint.x += s_Viewport.Left + s_ViewportPosition.x;
+        s_ScreenPoint.y += s_Viewport.Top + s_ViewportPosition.y;
 
         return s_ScreenPoint;
         };
