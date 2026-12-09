@@ -2,6 +2,7 @@
 
 #include <msgpack.hpp>
 #include <zstd.h>
+#include <nlohmann/json.hpp>
 
 #include "Functions.h"
 #include "ModLoader.h"
@@ -887,6 +888,7 @@ bool ModSDK::Startup() {
     ResolveSmfDeploymentPath();
 
     UpdateResourceIDsDownload();
+    UpdateLocalizationKeysDownload();
 
     m_ModLoader->Startup();
 
@@ -1892,6 +1894,23 @@ bool ModSDK::AreResourceIDsLoaded() {
     return m_AreResourceIDsLoaded.load(std::memory_order_acquire);
 }
 
+bool ModSDK::GetLocalizationKey(uint32_t p_Hash, ZString& p_Key) {
+    std::lock_guard s_Lock(m_LocalizationKeysMutex);
+    const auto s_It = m_LocalizationKeys.find(p_Hash);
+
+    if (s_It == m_LocalizationKeys.end()) {
+        return false;
+    }
+
+    p_Key = s_It->second;
+
+    return true;
+}
+
+bool ModSDK::AreLocalizationKeysLoaded() {
+    return m_AreLocalizationKeysLoaded.load(std::memory_order_acquire);
+}
+
 DEFINE_DETOUR_WITH_CONTEXT(ModSDK, bool, Engine_Init, void* th, void* a2) {
     auto s_Result = p_Hook->CallOriginal(th, a2);
 
@@ -2506,6 +2525,284 @@ void ModSDK::UpdateResourceIDsDownload() {
                 }
                 catch (const std::exception& s_Exception) {
                     Logger::Error("Failed to load fallback resource database: {}", s_Exception.what());
+                }
+            }
+        }
+    );
+}
+
+namespace {
+    constexpr uint32_t c_HMLAMagic = 0x414C4D48; // "HMLA"
+
+    struct ParsedLocalizationKeys {
+        uint32_t m_Version = 0;
+        std::unordered_map<uint32_t, std::string> m_Keys;
+    };
+
+    ParsedLocalizationKeys LoadLocalizationKeys(const std::string& p_Data) {
+        size_t s_Offset = 0;
+
+        auto s_ReadUInt32 = [&]() -> uint32_t {
+            if (s_Offset > p_Data.size() || p_Data.size() - s_Offset < sizeof(uint32_t)) {
+                throw std::runtime_error("Unexpected end of localization database.");
+            }
+
+            const auto* s_Data = reinterpret_cast<const uint8_t*>(p_Data.data() + s_Offset);
+
+            const uint32_t s_Value =
+                static_cast<uint32_t>(s_Data[0]) |
+                (static_cast<uint32_t>(s_Data[1]) << 8) |
+                (static_cast<uint32_t>(s_Data[2]) << 16) |
+                (static_cast<uint32_t>(s_Data[3]) << 24);
+
+            s_Offset += sizeof(uint32_t);
+
+            return s_Value;
+            };
+
+        auto s_ReadString = [&]() -> std::string {
+            const size_t s_Start = s_Offset;
+
+            while (s_Offset < p_Data.size() && p_Data[s_Offset] != '\0') {
+                ++s_Offset;
+            }
+
+            if (s_Offset == p_Data.size()) {
+                throw std::runtime_error("Unterminated localization key.");
+            }
+
+            std::string s_String(p_Data.data() + s_Start, s_Offset - s_Start);
+
+            ++s_Offset;
+
+            return s_String;
+            };
+
+        const uint32_t s_Magic = s_ReadUInt32();
+        const uint32_t s_Version = s_ReadUInt32();
+        const uint32_t s_Checksum = s_ReadUInt32();
+
+        if (s_Magic != c_HMLAMagic) {
+            throw std::runtime_error("Invalid localization database magic.");
+        }
+
+        const std::string_view s_Payload(
+            p_Data.data() + s_Offset,
+            p_Data.size() - s_Offset
+        );
+
+        if (Hash::Crc32(s_Payload.data(), s_Payload.length()) != s_Checksum) {
+            throw std::runtime_error("Invalid localization database checksum.");
+        }
+
+        ParsedLocalizationKeys s_Result;
+        s_Result.m_Version = s_Version;
+
+        for (int32_t s_Section = 0; s_Section < 3; ++s_Section) {
+            const uint32_t s_Count = s_ReadUInt32();
+
+            if (s_Count > (p_Data.size() - s_Offset) / 5) {
+                throw std::runtime_error("Invalid localization database section size.");
+            }
+
+            for (uint32_t i = 0; i < s_Count; ++i) {
+                const uint32_t s_Hash = s_ReadUInt32();
+                std::string s_Key = s_ReadString();
+
+                // Only store LINE keys.
+                if (s_Section == 2) {
+                    auto [s_It, s_Inserted] = s_Result.m_Keys.emplace(s_Hash, std::move(s_Key));
+
+                    if (!s_Inserted) {
+                        throw std::runtime_error("Duplicate localization hash.");
+                    }
+                }
+            }
+        }
+
+        if (s_Offset != p_Data.size()) {
+            throw std::runtime_error("Unexpected trailing localization database data.");
+        }
+
+        return s_Result;
+    }
+}
+
+void ModSDK::UpdateLocalizationKeysDownload() {
+    constexpr const char* s_VersionUrl =
+        "https://github.com/glacier-modding/Hitman-l10n-Hashes/releases/latest/download/version.json";
+
+    constexpr const char* s_DatabaseUrl =
+        "https://github.com/glacier-modding/Hitman-l10n-Hashes/releases/latest/download/hash_list.hmla";
+
+    const auto s_ExecutableDirectory = Util::ProcessUtils::GetExecutableDirectory();
+
+    if (!s_ExecutableDirectory) {
+        Logger::Error("Failed to get executable directory.");
+        return;
+    }
+
+    const auto s_DatabasePath = *s_ExecutableDirectory / "localization_keys.hmla";
+    const auto s_VersionPath = *s_ExecutableDirectory / "localization_keys.version";
+
+    m_LocalizationKeysDownloadThread = std::jthread(
+        [this, s_DatabasePath, s_VersionPath](std::stop_token p_StopToken) {
+            if (p_StopToken.stop_requested()) {
+                return;
+            }
+
+            const bool s_HasCachedDatabase = std::filesystem::exists(s_DatabasePath);
+
+            uint32_t s_CachedVersion = 0;
+            uint32_t s_LatestVersion = 0;
+
+            try {
+                if (std::filesystem::exists(s_VersionPath)) {
+                    const std::string s_Version = ReadFile(s_VersionPath);
+                    s_CachedVersion = static_cast<uint32_t>(std::stoul(s_Version));
+                }
+            }
+            catch (const std::exception& s_Exception) {
+                Logger::Error("Failed to read cached localization database version: {}", s_Exception.what());
+            }
+
+            try {
+                const std::string s_VersionJson = Util::HttpUtils::DownloadFromUrl(s_VersionUrl);
+
+                s_LatestVersion = nlohmann::json::parse(s_VersionJson).at("version").get<uint32_t>();
+            }
+            catch (const std::exception& s_Exception) {
+                Logger::Error("Failed to check localization database version: {}", s_Exception.what());
+            }
+
+            const bool s_ShouldDownload =
+                !s_HasCachedDatabase ||
+                (s_LatestVersion != 0 &&
+                    s_CachedVersion != 0 &&
+                    s_CachedVersion != s_LatestVersion);
+
+            auto s_InstallLocalizationKeys = [this](ParsedLocalizationKeys&& p_Parsed) {
+                std::lock_guard s_Lock(m_LocalizationKeysMutex);
+
+                m_LocalizationKeys = std::move(p_Parsed.m_Keys);
+                m_AreLocalizationKeysLoaded.store(true, std::memory_order_release);
+                };
+
+            // Try the cached database first when an update
+            // is not known to be necessary.
+            if (!s_ShouldDownload && s_HasCachedDatabase) {
+                try {
+                    const std::string s_CachedData = ReadFile(s_DatabasePath);
+                    auto s_Parsed = LoadLocalizationKeys(s_CachedData);
+
+                    if (s_CachedVersion != 0 &&
+                        s_Parsed.m_Version != s_CachedVersion) {
+                        throw std::runtime_error("Cached localization database version mismatch.");
+                    }
+
+                    if (s_LatestVersion != 0 &&
+                        s_Parsed.m_Version != s_LatestVersion) {
+                        throw std::runtime_error("Cached localization database is outdated.");
+                    }
+
+                    // Recreate the local version file if missing.
+                    if (s_CachedVersion == 0) {
+                        try {
+                            WriteFileAtomic(s_VersionPath, std::to_string(s_Parsed.m_Version));
+                        }
+                        catch (const std::exception& s_Exception) {
+                            Logger::Error("Failed to restore localization database version: {}", s_Exception.what());
+                        }
+                    }
+
+                    s_InstallLocalizationKeys(std::move(s_Parsed));
+                    return;
+                }
+                catch (const std::exception& s_Exception) {
+                    Logger::Error(
+                        "Failed to load cached localization database: {}",
+                        s_Exception.what()
+                    );
+                }
+            }
+
+            // Download a fresh database when the version changed,
+            // the cache is missing, or the cache is invalid.
+            constexpr int32_t s_MaxAttempts = 5;
+
+            for (int32_t s_Attempt = 1; s_Attempt <= s_MaxAttempts && !p_StopToken.stop_requested(); ++s_Attempt) {
+                try {
+                    const std::string s_DownloadedData = Util::HttpUtils::DownloadFromUrl(s_DatabaseUrl);
+
+                    if (s_DownloadedData.empty()) {
+                        throw std::runtime_error("Downloaded localization database is empty.");
+                    }
+
+                    auto s_Parsed = LoadLocalizationKeys(s_DownloadedData);
+
+                    if (s_LatestVersion != 0 &&
+                        s_Parsed.m_Version != s_LatestVersion) {
+                        throw std::runtime_error("Downloaded localization database version mismatch.");
+                    }
+
+                    if (p_StopToken.stop_requested()) {
+                        return;
+                    }
+
+                    const uint32_t s_DatabaseVersion = s_Parsed.m_Version;
+
+                    // Install validated data even if cache writing fails.
+                    s_InstallLocalizationKeys(std::move(s_Parsed));
+
+                    try {
+                        // Database must be saved before its version.
+                        WriteFileAtomic(s_DatabasePath, s_DownloadedData);
+
+                        WriteFileAtomic(s_VersionPath, std::to_string(s_DatabaseVersion));
+                    }
+                    catch (const std::exception& s_Exception) {
+                        Logger::Error("Failed to update localization database cache: {}", s_Exception.what());
+                    }
+
+                    return;
+                }
+                catch (const std::exception& s_Exception) {
+                    Logger::Error(
+                        "Localization database download attempt {}/{} failed: {}",
+                        s_Attempt,
+                        s_MaxAttempts,
+                        s_Exception.what()
+                    );
+                }
+
+                if (s_Attempt < s_MaxAttempts) {
+                    // Stop-aware 30-second retry delay.
+                    for (int32_t i = 0; i < 300 && !p_StopToken.stop_requested(); ++i) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                    }
+                }
+            }
+
+            if (p_StopToken.stop_requested()) {
+                return;
+            }
+
+            // Final fallback: load the old cached database.
+            // Do not modify either cache file.
+            if (s_HasCachedDatabase) {
+                try {
+                    const std::string s_CachedData = ReadFile(s_DatabasePath);
+                    auto s_Parsed = LoadLocalizationKeys(s_CachedData);
+
+                    if (s_CachedVersion != 0 &&
+                        s_Parsed.m_Version != s_CachedVersion) {
+                        throw std::runtime_error("Cached localization database version mismatch.");
+                    }
+
+                    s_InstallLocalizationKeys(std::move(s_Parsed));
+                }
+                catch (const std::exception& s_Exception) {
+                    Logger::Error("Failed to load fallback localization database: {}", s_Exception.what());
                 }
             }
         }
