@@ -113,6 +113,10 @@ struct SDestinationLocationInfo;
 class ZSaveSlotManager;
 class ZPlanningPageControllerEntity;
 struct SMenuPageChangeRequest;
+class ZScaleformMovie;
+class ZDialogEventEntity;
+struct SAudioMarkerData;
+class ZDialogEventPlayer;
 
 class ZHMSDK_API Hooks {
 public:
@@ -425,4 +429,8 @@ public:
     static Hook<void(
         ZPlanningPageControllerEntity* th, const SMenuPageChangeRequest& request
     )>* ZPlanningPageControllerEntity_OnPageOpened;
+
+    static Hook<void(ZDialogEventEntity* th, const SAudioMarkerData& data)>* ZDialogEventEntity_OnWavFilenameMarker;
+
+    static Hook<void(ZDialogEventPlayer* th, const SAudioMarkerData& data)>* ZDialogEventPlayer_OnMarker;
 };

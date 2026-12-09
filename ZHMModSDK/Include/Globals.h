@@ -4,7 +4,6 @@
 #include <cstdint>
 
 #include "Glacier/TMap.h"
-#include "Scaleform.h"
 
 class ZObjectRef;
 class ZObjectPool;
@@ -77,11 +76,17 @@ class ZGameKeywordManager;
 class ZRenderGraphManager;
 class ZScaleformGFxManager;
 class ZHttpManager;
-
 class ZSharedSoundSensor;
+class ZMutex;
+class ZUIControlsManager;
+class ZSubtitleManager;
 
 namespace bfx {
     class SystemInstance;
+}
+
+namespace Scaleform {
+    class MemoryHeap;
 }
 
 using ZProfileServerPageProxyBaseMap = TMap<ZString, ZServerProxyRoute*>;
@@ -175,4 +180,13 @@ public:
     static ZRenderGraphManager* RenderGraphManager;
     static ZScaleformGFxManager* ScaleformGFxManager;
     static ZHttpManager* HttpManager;
+    static Scaleform::MemoryHeap** GlobalHeap;
+    static ZMutex* ScaleformValueMutex;
+    static ZUIControlsManager* UIControlsManager;
+    static ZSubtitleManager* SubtitleManager;
+    static void* Scaleform_GFx_ConstShapeWithStyles_vtbl;
+    static void* Scaleform_Render_ShadowFilter_vtbl;
+    static void* ZVideoPageControllerEntity_IDisplayControllerBase_vtbl;
+    static void* ZDialogEventEntity_ISubtitledPlayer_vtbl;
+    static void* ZDialogEventPlayer_ISubtitledPlayer_vtbl;
 };

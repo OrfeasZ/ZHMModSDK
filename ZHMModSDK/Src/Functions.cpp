@@ -663,3 +663,199 @@ PATTERN_FUNCTION(
     ZSplashHintManager_HideController,
     void(ZSplashHintManager* th, TEntityRef<ZSplashHintController>& rController)
 );
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x08\x57\x48\x83\xEC\x00\x48\x8B\xDA\x48\x8B\xF9\xE8\x00\x00\x00\x00\x48\x85\xC0\x74\x00\x48\x8B\x40\x10",
+    "xxxxxxxxx?xxxxxxx????xxxx?xxxx",
+    Scaleform_GFx_DisplayObject_GetName,
+    Scaleform::GFx::ASString* (const Scaleform::GFx::DisplayObject* th, Scaleform::GFx::ASString& result)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x83\xEC\x00\x48\x8B\x49\x48\x48\x85\xC9\x74\x00\xE8\x00\x00\x00\x00\x48\x83\xC0\x00\xEB",
+    "xxx?xxxxxxxx?x????xxx?x",
+    Scaleform_GFx_DisplayObjectBase_GetAlpha,
+    Scaleform::Double(const Scaleform::GFx::DisplayObjectBase* const th)
+);
+
+PATTERN_FUNCTION(
+    "\x40\x53\x48\x83\xEC\x00\xF2\x0F\x11\x8C\x24\x88\x00\x00\x00",
+    "xxxxx?xxxxxxxxx",
+    Scaleform_GFx_DisplayObjectBase_SetAlpha,
+    void(Scaleform::GFx::DisplayObjectBase* const th, Scaleform::Double alpha)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xEC\x00\x48\x83\x79\x18\x00\x48\x8B\xF2",
+    "xxxxxxxxxxxxxx?xxxx?xxx",
+    Scaleform_GFx_FontMap_GetFontMapping,
+    bool(Scaleform::GFx::FontMap* const th, Scaleform::GFx::FontMap::MapEntry* pentry, const char* pfontName)
+);
+
+PATTERN_FUNCTION(
+    "\x40\x53\x48\x83\xEC\x00\x48\x8D\x05\x00\x00\x00\x00\x48\x8B\xD9\x48\x89\x01\xBA\x00\x00\x00\x00\x48\x8D\x0D\x00\x00\x00\x00\xE8\x00\x00\x00\x00\x48\x8B\xC3",
+    "xxxxx?xxx????xxxxxxx????xxx????x????xxx",
+    Scaleform_String_String2,
+    Scaleform::String* (Scaleform::String* const th)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x08\x48\x89\x74\x24\x10\x48\x89\x7C\x24\x18\x55\x41\x54\x41\x55\x41\x56\x41\x57\x48\x8D\x6C\x24\xF0\x48\x81\xEC\x00\x00\x00\x00\x4C\x8B\xE2",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx????xxx",
+    Scaleform_Render_Text_Paragraph_GetTextFormat,
+    Scaleform::Render::Text::TextFormat* (
+        const Scaleform::Render::Text::Paragraph* const th,
+        Scaleform::Render::Text::TextFormat* result,
+        Scaleform::UPInt startPos,
+        Scaleform::UPInt endPos)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x08\x57\x48\x83\xEC\x00\x4C\x8B\xC2\x48\x8D\x54\x24\x20",
+    "xxxxxxxxx?xxxxxxxx",
+    Scaleform_Render_Text_Paragraph_GetTextFormatPtr,
+    Scaleform::Render::Text::TextFormat* (
+        const Scaleform::Render::Text::Paragraph* const th,
+        Scaleform::UPInt startPos
+        )
+);
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xEC\x00\x33\xF6\xC7\x41\x08",
+    "xxxxxxxxxxxxxx?xxxxx",
+    Scaleform_Render_Text_TextFormat_TextFormat,
+    void(Scaleform::Render::Text::TextFormat* const th, Scaleform::MemoryHeap* pheap)
+);
+
+PATTERN_FUNCTION(
+    "\x40\x53\x48\x83\xEC\x00\x48\x89\x6C\x24\x40\x48\x8B\x29",
+    "xxxxx?xxxxxxxx",
+    Scaleform_Render_Text_TextFormat_Dtor,
+    void(Scaleform::Render::Text::TextFormat* const th)
+);
+
+PATTERN_FUNCTION(
+    "\x41\x54\x41\x55\x48\x83\xEC\x00\x4C\x8B\x59\x20",
+    "xxxxxxx?xxxx",
+    Scaleform_Render_Text_StyledText_SetTextFormat,
+    void(Scaleform::Render::Text::StyledText* const th, const Scaleform::Render::Text::TextFormat* const fmt, Scaleform::UPInt startPos, Scaleform::UPInt endPos)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x8B\xC4\x4C\x89\x48\x20\x4C\x89\x40\x18\x48\x89\x50\x10\x48\x89\x48\x08\x55\x53\x48\x8D\x68\x88",
+    "xxxxxxxxxxxxxxxxxxxxxxxxx",
+    Scaleform_Render_Text_Paragraph_SetTextFormat,
+    void(Scaleform::Render::Text::Paragraph* const th, Scaleform::Render::Text::Allocator* pallocator, const Scaleform::Render::Text::TextFormat* const fmt, Scaleform::UPInt startPos, Scaleform::UPInt endPos)
+);
+
+PATTERN_FUNCTION(
+    "\x40\x55\x53\x57\x48\x8B\xEC\x48\x83\xEC\x00\x0F\xB7\x42\x4C",
+    "xxxxxxxxxx?xxxx",
+    Scaleform_Render_Text_StyledText_SetDefaultTextFormat,
+    void(Scaleform::Render::Text::StyledText* const th, const Scaleform::Render::Text::TextFormat* const defaultTextFmt)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x08\x57\x48\x83\xEC\x00\x48\x8B\x02\x48\x8B\xFA\x48\x89\x01\x48\x8B\xD9\x48\x83\xC1",
+    "xxxxxxxxx?xxxxxxxxxxxxxxx",
+    Scaleform_Render_Text_TextFormat_AssignmentOperator,
+    Scaleform::Render::Text::TextFormat* (Scaleform::Render::Text::TextFormat* const th, const Scaleform::Render::Text::TextFormat* const srcfmt)
+);
+
+PATTERN_FUNCTION(
+    "\x40\x53\x48\x83\xEC\x00\x80\xA1\x5B\x01\x00\x00",
+    "xxxxx?xxxxxx",
+    Scaleform_Render_Text_DocView_SetTextFormat,
+    void(Scaleform::Render::Text::DocView* const th, const Scaleform::Render::Text::TextFormat* const fmt, Scaleform::UPInt startPos, Scaleform::UPInt endPos)
+);
+
+PATTERN_FUNCTION(
+    "\x40\x53\x48\x83\xEC\x00\x48\x8B\x41\x48\x48\x8B\xD9\x48\x85\xC0\x75",
+    "xxxxx?xxxxxxxxxxx",
+    Scaleform_GFx_DisplayObjectBase_GetRenderNode,
+    Scaleform::Render::TreeNode* (const Scaleform::GFx::DisplayObjectBase* const th)
+);
+
+PATTERN_FUNCTION(
+    "\x40\x53\x48\x83\xEC\x00\xBA\x00\x00\x00\x00\x48\x8B\xD9\xE8\x00\x00\x00\x00\x80\x88\xA0\x00\x00\x00",
+    "xxxxx?x????xxxx????xxxxxx",
+    Scaleform_Render_TreeText_NotifyLayoutChanged,
+    void(Scaleform::Render::TreeText* const th)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x08\x48\x89\x6C\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xEC\x00\x41\x0F\xB6\xD8",
+    "xxxxxxxxxxxxxxxxxxx?xxxx",
+    Scaleform_GFx_TextField_GetText,
+    Scaleform::GFx::ASString* (const Scaleform::GFx::TextField* const th, Scaleform::GFx::ASString& result, bool reqHtml)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x8B\x41\x20\x48\x8B\x48\x10\x48\x8B\x49\x18",
+    "xxxxxxxxxxxx",
+    Scaleform_GFx_InteractiveObject_GetStringManager,
+    Scaleform::GFx::ASStringManager* (const Scaleform::GFx::InteractiveObject* const th)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x85\xD2\x75\x00\x48\x8D\x41\x48",
+    "xxxx?xxxx",
+    Scaleform_GFx_ASStringManager_CreateStringNode,
+    Scaleform::GFx::ASStringNode* (Scaleform::GFx::ASStringManager* const th, const char* pstr)
+);
+
+PATTERN_FUNCTION(
+    "\x40\x53\x48\x83\xEC\x00\x48\x8B\xD9\x48\x8B\x49\x10\x48\x3B\xCB",
+    "xxxxx?xxxxxxxxxx",
+    Scaleform_GFx_ASStringNode_ReleaseNode,
+    void(Scaleform::GFx::ASStringNode* const th)
+);
+
+PATTERN_FUNCTION(
+    "\x40\x53\x56\x41\x54\x41\x57\x48\x83\xEC\x00\x45\x33\xE4\x48\x8D\x05",
+    "xxxxxxxxxx?xxxxxx",
+    Scaleform_Render_FilterSet_FilterSet,
+    Scaleform::Render::FilterSet* (Scaleform::Render::FilterSet* const th, Scaleform::Render::Filter* filter)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xEC\x00\x48\x83\x79\x18",
+    "xxxxxxxxxxxxxx?xxxx",
+    Scaleform_Render_FilterSet_AddFilter,
+    void(Scaleform::Render::FilterSet* const th, Scaleform::Render::Filter* filter)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x08\x57\x48\x83\xEC\x00\x89\x51\x10",
+    "xxxxxxxxx?xxx",
+    Scaleform_Render_BlurFilterImpl_BlurFilterImpl,
+    void(Scaleform::Render::BlurFilterImpl* th, Scaleform::Render::FilterType type, const Scaleform::Render::BlurFilterParams* params)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x18\x89\x54\x24\x10\x56\x48\x83\xEC\x00\x48\x8D\x54\x24\x48",
+    "xxxxxxxxxxxxx?xxxxx",
+    ZTextListData_TryGetText,
+    bool(const ZTextListData* const th, int32 nNameHash, ZString& sText, int32_t& outMarkupResult)
+);
+
+PATTERN_FUNCTION(
+    "\x4C\x8B\xC1\x48\xB8\x00\x00\x00\x00\x00\x00\x00\x00\x49\x81\xE0\x00\x00\x00\x00\x49\x2B\xC8\x48\x83\xE9\x00\x48\xF7\xE9\x49\x8B\x40\x20",
+    "xxxxx????????xxx????xxxxxx?xxxxxxx",
+    Scaleform_Render_ContextImpl_Entry_GetReadOnlyDataBase,
+    const Scaleform::Render::ContextImpl::EntryData* (const Scaleform::Render::ContextImpl::Entry* const th)
+);
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xEC\x00\x48\x8B\x99\xE0\x00\x00\x00",
+    "xxxxxxxxxxxxxx?xxxxxxx",
+    Scaleform_GFx_TextField_SetSelectable,
+    void(Scaleform::GFx::TextField* const th, bool v)
+);
+
+PATTERN_FUNCTION(
+    "\x40\x53\x48\x83\xEC\x00\x48\x8B\xD9\x48\x8B\x49\x10\xE8\x00\x00\x00\x00\x48\x8B\x03",
+    "xxxxx?xxxxxxxx????xxx",
+    Scaleform_Render_Text_DocView_SetParagraphFormat,
+    void(Scaleform::Render::Text::DocView* const th, const Scaleform::Render::Text::ParagraphFormat* const fmt, Scaleform::UPInt startPos, Scaleform::UPInt endPos)
+);
