@@ -124,7 +124,8 @@ void EditorServer::OnMessage(WebSocket* p_Socket, std::string_view p_Message) no
 
     std::optional<int64_t> s_MessageId;
 
-    if (s_JsonMsg.find_field("msgId").error() == simdjson::SUCCESS) {
+    // Not find_field, which only searches forward and so misses a msgId that comes before the type.
+    if (s_JsonMsg["msgId"].error() == simdjson::SUCCESS) {
         if (s_JsonMsg["msgId"].type() == simdjson::ondemand::json_type::number) {
             s_MessageId = s_JsonMsg["msgId"];
         }
@@ -1941,7 +1942,7 @@ EntitySelector EditorServer::ReadEntitySelector(simdjson::ondemand::value p_Sele
     const std::string_view s_IdString = p_Selector["id"];
     const auto s_Id64 = std::stoull(std::string(s_IdString), nullptr, 16);
 
-    auto s_TbluField = p_Selector.find_field("tblu");
+    auto s_TbluField = p_Selector["tblu"];
 
     if (s_TbluField.error() == simdjson::SUCCESS) {
         const std::string_view s_TbluString = s_TbluField;
