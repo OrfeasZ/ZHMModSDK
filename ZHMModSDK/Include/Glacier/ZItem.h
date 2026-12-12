@@ -6,6 +6,7 @@
 #include "ZHitman5.h"
 #include "ZGameTime.h"
 #include "IBoolConditionListener.h"
+#include "ZUIDataProvider.h"
 
 class IItemBase : public IComponentInterface {};
 
@@ -14,15 +15,6 @@ class IKeywordProvider : public IComponentInterface {};
 class IItem : public IKeywordProvider {};
 
 class IKeywordHolder : public IComponentInterface {};
-
-class ZUIDataProvider {
-public:
-    virtual ~ZUIDataProvider() = 0;
-    virtual void ZUIDataProvider_unk0() = 0;
-    virtual void ZUIDataProvider_unk1() = 0;
-
-    PAD(0x38);
-};
 
 class IColliderController : public IComponentInterface {};
 
