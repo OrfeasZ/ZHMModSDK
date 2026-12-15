@@ -198,6 +198,10 @@ public:
     operator T*() const {
         return GetResource();
     }
+
+    T* operator->() const {
+        return GetResource();
+    }
 };
 
 class ZResourceManager : public IComponentInterface {
@@ -206,7 +210,7 @@ public:
     virtual void ZResourceManager_unk5() = 0;
     virtual void ZResourceManager_unk6() = 0;
     virtual void ZResourceManager_unk7() = 0;
-    virtual ZResourcePtr* GetResourcePtr(ZResourcePtr& result, const ZRuntimeResourceID& ridResource, int nPriority) = 0;
+    virtual ZResourcePtr* GetResourcePtr(ZResourcePtr& result, const ZRuntimeResourceID& ridResource, int32_t nPriority) = 0;
     virtual ZResourcePtr* LoadResource(ZResourcePtr& result, const ZRuntimeResourceID& ridResource) = 0;
     virtual void ZResourceManager_unk10() = 0;
     virtual void ZResourceManager_unk11() = 0;
@@ -236,16 +240,16 @@ public:
     virtual void ZResourceManager_unk35() = 0;
     virtual void ZResourceManager_unk36() = 0;
     virtual void ZResourceManager_unk37() = 0;
-    virtual void ZResourceManager_unk38() = 0;
-    virtual void ZResourceManager_unk39() = 0;
+    virtual ZString* GetActiveLocale(ZString& result) const = 0;
+    virtual int32_t GetActiveLocaleIndex() const = 0;
     virtual void ZResourceManager_unk40() = 0;
-    virtual void ZResourceManager_unk41() = 0;
-    virtual void ZResourceManager_unk42() = 0;
+    virtual ZString* GetActiveTextLocale(ZString& result) const = 0;
+    virtual int32_t GetActiveTextLocaleIndex() const = 0;
     virtual void ZResourceManager_unk43() = 0;
     virtual void ZResourceManager_unk44() = 0;
     virtual void ZResourceManager_unk45() = 0;
     virtual void ZResourceManager_unk46() = 0;
-    virtual bool DoneLoading() = 0;
+    virtual bool DoneLoading() const = 0;
     virtual void ZResourceManager_unk48() = 0;
     virtual void ZResourceManager_unk49() = 0;
     virtual void ZResourceManager_unk50() = 0;
@@ -258,9 +262,16 @@ public:
 
 public:
     PAD(420);
-    volatile LONG m_nNumProcessing; // 428 (0x1AC)
+    volatile LONG m_nNumProcessing; // 0x1AC
     PAD(0x128);
     THashSet<ZResourceIndex, TDefaultHashSetPolicy<ZResourceIndex>> m_pendingUninstalls; // 0x2D8
+    PAD(0xD0); // 0x2F8
+    TArray<ZString> m_aAllLocales; // 0x3C8
+    int32_t m_activeLocaleIndex; // 0x3E0
+    int32_t m_activeTextLocaleIndex; // 0x3E4
+    PAD(0x38); // 0x3E8
+    THashMap<void*, ZResourceIndex> m_resourceDataToResourceIndex; // 0x420
+    THashMap<ZResourceIndex, TArray<void*>*> m_localizedResources; // 0x440
 };
 
 class ZResourceDataBuffer : public ZSharedPointerTarget {
