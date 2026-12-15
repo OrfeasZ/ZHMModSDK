@@ -926,7 +926,7 @@ bool ModSDK::Startup() {
 
     // Patch call to SetUnhandledExceptionFilter to nop it out.
     if (!PatchCode(
-        "\xFF\x15\x00\x00\x00\x00\x48\x8D\x8D\xD0\x01\x00\x00",
+        "\xFF\x15\x00\x00\x00\x00\x48\x8D\x8D\xE0\x01\x00\x00",
         "xx????xxxxxxx",
         s_NopBytes,
         6,
