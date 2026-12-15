@@ -399,7 +399,7 @@ void ScaleformInspector::RenderSelectedObjectProperties() {
     auto* s_UIControlEntity = FindOwningUIControlEntity(s_Object);
 
     if (s_UIControlEntity) {
-        const std::string s_EntityID = std::format("{:016X}", s_UIControlEntity->GetType()->m_nEntityID);
+        const std::string s_EntityID = std::format("{:016x}", s_UIControlEntity->GetType()->m_nEntityID);
 
         ImGui::Text("UICT entity ID: %s", s_EntityID.c_str());
 
