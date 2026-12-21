@@ -11,6 +11,7 @@
 #include "Glacier/ZDelegate.h"
 #include "Glacier/ZInventory.h"
 #include "Glacier/EDynamicEntityType.h"
+#include "Glacier/ZScaleform.h"
 
 class ZHitman5;
 class ZActor;
@@ -71,6 +72,7 @@ class ZMorphemeTrajectorySource;
 class ZBezierSplineTrajectorySource;
 class ZGameTime;
 class ZRenderableEntity;
+class ZTextListData;
 
 namespace bfx {
     class AreaHandle;
@@ -376,4 +378,134 @@ public:
     // Also removes queued controllers and clears the reference.
     static EngineFunction<void(ZSplashHintManager* th, TEntityRef<ZSplashHintController>& rController)>*
     ZSplashHintManager_HideController;
+
+    static EngineFunction<Scaleform::GFx::ASString* (
+        const Scaleform::GFx::DisplayObject* th, Scaleform::GFx::ASString& result
+        )>* Scaleform_GFx_DisplayObject_GetName;
+
+    static EngineFunction<Scaleform::Double(
+        const Scaleform::GFx::DisplayObjectBase* const th
+    )>* Scaleform_GFx_DisplayObjectBase_GetAlpha;
+
+    static EngineFunction<void(
+        Scaleform::GFx::DisplayObjectBase* const th,
+        Scaleform::Double alpha
+        )>* Scaleform_GFx_DisplayObjectBase_SetAlpha;
+
+    static EngineFunction<bool(
+        Scaleform::GFx::FontMap* const th,
+        Scaleform::GFx::FontMap::MapEntry* pentry,
+        const char* pfontName
+        )>* Scaleform_GFx_FontMap_GetFontMapping;
+
+    static EngineFunction<Scaleform::String* (Scaleform::String* const th)>* Scaleform_String_String2;
+
+    static EngineFunction<Scaleform::Render::Text::TextFormat* (
+        const Scaleform::Render::Text::Paragraph* const th,
+        Scaleform::Render::Text::TextFormat* result,
+        Scaleform::UPInt startPos,
+        Scaleform::UPInt endPos
+        )>* Scaleform_Render_Text_Paragraph_GetTextFormat;
+
+    static EngineFunction<Scaleform::Render::Text::TextFormat* (
+        const Scaleform::Render::Text::Paragraph* const th,
+        Scaleform::UPInt startPos
+        )>* Scaleform_Render_Text_Paragraph_GetTextFormatPtr;
+
+    static EngineFunction<void(
+        Scaleform::Render::Text::TextFormat* const th,
+        Scaleform::MemoryHeap* pheap
+        )>* Scaleform_Render_Text_TextFormat_TextFormat;
+
+    static EngineFunction<void(Scaleform::Render::Text::TextFormat* const th)>* Scaleform_Render_Text_TextFormat_Dtor;
+
+    static EngineFunction<void(
+        Scaleform::Render::Text::StyledText* const th,
+        const Scaleform::Render::Text::TextFormat* const fmt,
+        Scaleform::UPInt startPos,
+        Scaleform::UPInt endPos
+        )>* Scaleform_Render_Text_StyledText_SetTextFormat;
+
+    static EngineFunction<void(
+        Scaleform::Render::Text::Paragraph* const th,
+        Scaleform::Render::Text::Allocator* pallocator,
+        const Scaleform::Render::Text::TextFormat* const fmt,
+        Scaleform::UPInt startPos,
+        Scaleform::UPInt endPos
+        )>* Scaleform_Render_Text_Paragraph_SetTextFormat;
+
+    static EngineFunction<void(
+        Scaleform::Render::Text::StyledText* const th,
+        const Scaleform::Render::Text::TextFormat* const defaultTextFmt
+        )>* Scaleform_Render_Text_StyledText_SetDefaultTextFormat;
+
+    static EngineFunction<Scaleform::Render::Text::TextFormat* (
+        Scaleform::Render::Text::TextFormat* const th,
+        const Scaleform::Render::Text::TextFormat* const srcfmt
+        )>* Scaleform_Render_Text_TextFormat_AssignmentOperator;
+
+    static EngineFunction<void(
+        Scaleform::Render::Text::DocView* const th,
+        const Scaleform::Render::Text::TextFormat* const fmt,
+        Scaleform::UPInt startPos,
+        Scaleform::UPInt endPos
+        )>* Scaleform_Render_Text_DocView_SetTextFormat;
+
+    static EngineFunction<Scaleform::Render::TreeNode* (
+        const Scaleform::GFx::DisplayObjectBase* const th
+        )>* Scaleform_GFx_DisplayObjectBase_GetRenderNode;
+
+    static EngineFunction<void(Scaleform::Render::TreeText* const th)>* Scaleform_Render_TreeText_NotifyLayoutChanged;
+
+    static EngineFunction<Scaleform::GFx::ASString* (
+        const Scaleform::GFx::TextField* const th,
+        Scaleform::GFx::ASString& result,
+        bool reqHtml
+        )>* Scaleform_GFx_TextField_GetText;
+
+    static EngineFunction<Scaleform::GFx::ASStringManager* (
+        const Scaleform::GFx::InteractiveObject* const th
+        )>* Scaleform_GFx_InteractiveObject_GetStringManager;
+
+    static EngineFunction<Scaleform::GFx::ASStringNode* (
+        Scaleform::GFx::ASStringManager* const th,
+        const char* pstr
+        )>* Scaleform_GFx_ASStringManager_CreateStringNode;
+
+    static EngineFunction<void(
+        Scaleform::GFx::ASStringNode* const th
+        )>* Scaleform_GFx_ASStringNode_ReleaseNode;
+
+    static EngineFunction<Scaleform::Render::FilterSet* (
+        Scaleform::Render::FilterSet* const th,
+        Scaleform::Render::Filter* filter
+        )>* Scaleform_Render_FilterSet_FilterSet;
+
+    static EngineFunction<void(
+        Scaleform::Render::FilterSet* const th,
+        Scaleform::Render::Filter* filter
+        )>* Scaleform_Render_FilterSet_AddFilter;
+
+    static EngineFunction<void(
+        Scaleform::Render::BlurFilterImpl* th,
+        Scaleform::Render::FilterType type,
+        const Scaleform::Render::BlurFilterParams* params
+        )>* Scaleform_Render_BlurFilterImpl_BlurFilterImpl;
+
+    static EngineFunction<bool(
+        const ZTextListData* const th, int32 nNameHash, ZString& sText, int32_t& outMarkupResult
+        )>* ZTextListData_TryGetText;
+
+    static EngineFunction<const Scaleform::Render::ContextImpl::EntryData* (
+        const Scaleform::Render::ContextImpl::Entry* const th
+        )>* Scaleform_Render_ContextImpl_Entry_GetReadOnlyDataBase;
+
+    static EngineFunction<void(Scaleform::GFx::TextField* const th, bool v)>* Scaleform_GFx_TextField_SetSelectable;
+
+    static EngineFunction<void(
+        Scaleform::Render::Text::DocView* const th,
+        const Scaleform::Render::Text::ParagraphFormat* const fmt,
+        Scaleform::UPInt startPos,
+        Scaleform::UPInt endPos
+        )>* Scaleform_Render_Text_DocView_SetParagraphFormat;
 };
