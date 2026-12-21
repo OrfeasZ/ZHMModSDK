@@ -52,6 +52,8 @@ void Assets::OnDrawUI(bool p_HasFocus) {
         static char s_ActorName[2048] {};
         static int32_t s_WorldInventoryButton = 1;
 
+        static ZRepositoryID s_Id = ZRepositoryID("");
+
         ImGui::Text("Repository props");
 
         ImGui::Spacing();
@@ -68,13 +70,16 @@ void Assets::OnDrawUI(bool p_HasFocus) {
             [](auto& p_Pair) -> uint32_t { return p_Pair.first.GetHashCode(); },
             [](auto& p_Pair) -> const std::string& { return p_Pair.second; },
             [&](uint32_t, const std::string& p_Name, const auto& p_Pair) {
-                const ZRepositoryID& s_Id = p_Pair.first;
-
-                for (size_t i = 0; i < s_RepositoryPropSpawnCount; ++i) {
-                    SpawnRepositoryProp(s_Id, s_WorldInventoryButton == 1);
-                }
+                s_Id = p_Pair.first;
             }
         );
+        ImGui::SameLine();
+
+        if (ImGui::Button("Spawn prop##SpawnRepositoryProp")) {
+            for (size_t i = 0; i < s_RepositoryPropSpawnCount; ++i) {
+                SpawnRepositoryProp(s_Id, s_WorldInventoryButton == 1);
+            }
+        }
 
         if (ImGui::RadioButton("Add to world", s_WorldInventoryButton == 1)) {
             s_WorldInventoryButton = 1;
@@ -108,7 +113,7 @@ void Assets::OnDrawUI(bool p_HasFocus) {
         ImGui::InputText("##PropResourceID", s_PropResourceId, sizeof(s_PropResourceId));
         ImGui::SameLine();
 
-        if (ImGui::Button("Spawn prop")) {
+        if (ImGui::Button("Spawn prop##SpawnNonRepositoryProp")) {
             for (size_t i = 0; i < s_NonRepositoryPropSpawnCount; ++i) {
                 SpawnNonRepositoryProp(ZRuntimeResourceID::FromString(s_PropResourceId));
             }
