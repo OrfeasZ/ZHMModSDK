@@ -3,7 +3,11 @@
 #include <dxgi1_4.h>
 
 namespace Rendering {
-    class D3D12DXGIFactory : public IDXGIFactory4 {
+    // NVIDIA Streamline hooks the swap chain functions of the factory we give the game by patching their code,
+    // and makes the pages it's in non-executable while it does. The functions are in a section of their own so
+    // that no other thread is running code from those pages at the time, which would crash the game. This needs
+    // incremental linking to be off, since that makes vtables point to thunks that share pages with all others.
+    class __declspec(code_seg(".dxgifac")) D3D12DXGIFactory : public IDXGIFactory4 {
     public:
         D3D12DXGIFactory(IDXGIFactory4* p_Target);
         virtual ~D3D12DXGIFactory();
