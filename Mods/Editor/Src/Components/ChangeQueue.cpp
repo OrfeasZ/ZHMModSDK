@@ -162,6 +162,12 @@ void Editor::SetEntityTransformInternal(
     auto* s_SpatialEntity = p_Entity.QueryInterface<ZSpatialEntity>();
 
     if (!s_SpatialEntity) {
+        if (const auto s_BodyPart = GetBodyPart(p_Entity)) {
+            SetBodyPartTransformInternal(
+                p_Entity, *s_BodyPart, p_Transform, p_Relative, std::move(p_ClientId), p_Mode
+            );
+        }
+
         return;
     }
 

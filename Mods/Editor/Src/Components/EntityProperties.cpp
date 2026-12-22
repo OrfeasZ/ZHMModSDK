@@ -81,7 +81,25 @@ void Editor::DrawEntityPropertiesWindow() {
             DrawEntityTransform(m_UseLocalTransforms ? ToLocalTransform(s_SelectedEntity, s_Spatial, s_World) : s_World);
         }
 
+        const auto s_BodyPart = GetBodyPart(s_SelectedEntity);
+
+        if (s_BodyPart) {
+            DrawEntityTransform(
+                m_UseLocalTransforms ? GetBodyPartLocalTransform(*s_BodyPart) : GetBodyPartWorldTransform(*s_BodyPart)
+            );
+        }
+
         ImGui::PopStyleVar();
+
+        if (s_BodyPart) {
+            BeginPanelPadding("##BodyPart");
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextColored(
+                c_MutedTextColor, "Use the move gizmo to move this outfit part. Everyone who wears it is affected."
+            );
+            ImGui::PopTextWrapPos();
+            EndPanelPadding();
+        }
 
         if (const auto s_CameraEntity = s_SelectedEntity.QueryInterface<ZCameraEntity>()) {
             BeginPanelPadding("##CameraToggle");

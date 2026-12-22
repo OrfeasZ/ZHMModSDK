@@ -111,8 +111,13 @@ void Editor::DrawEntityManipulator(bool p_HasFocus) {
 
     if (const auto s_SelectedEntity = m_SelectedEntity) {
         if (const auto s_CurrentCamera = Functions::GetCurrentCamera->Call()) {
-            if (const auto s_SpatialEntity = s_SelectedEntity.QueryInterface<ZSpatialEntity>()) {
-                auto s_ModelMatrix = s_SpatialEntity->GetObjectToWorldMatrix();
+            const auto s_SpatialEntity = s_SelectedEntity.QueryInterface<ZSpatialEntity>();
+            const auto s_BodyPart = GetBodyPart(s_SelectedEntity);
+
+            if (s_SpatialEntity || s_BodyPart) {
+                auto s_ModelMatrix = s_SpatialEntity
+                    ? s_SpatialEntity->GetObjectToWorldMatrix()
+                    : GetBodyPartWorldTransform(*s_BodyPart);
 
                 const auto s_CameraRight = Globals::RenderManager->m_pDevice->m_Constants.cameraRight;
                 const auto s_CameraUp = Globals::RenderManager->m_pDevice->m_Constants.cameraUp;
@@ -131,6 +136,11 @@ void Editor::DrawEntityManipulator(bool p_HasFocus) {
 
                 const auto* s_Viewport = ImGui::GetMainViewport();
                 ImGuizmo::SetRect(s_Viewport->Pos.x, s_Viewport->Pos.y, s_Viewport->Size.x, s_Viewport->Size.y);
+
+                // Parts of an outfit can only be moved.
+                if (s_BodyPart && m_GizmoMode != ImGuizmo::TRANSLATE) {
+                    return;
+                }
 
                 const bool s_IsScale = m_GizmoMode == ImGuizmo::SCALE;
 

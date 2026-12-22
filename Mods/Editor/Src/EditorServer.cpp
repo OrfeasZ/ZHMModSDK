@@ -886,6 +886,13 @@ void EditorServer::WriteEntityDetails(std::ostream& p_Stream, ZEntityRef p_Entit
             p_Stream << ",";
         }
     }
+    else if (const auto s_BodyPart = Editor::GetBodyPart(p_Entity)) {
+        p_Stream << write_json("transform") << ":";
+        WriteTransform(p_Stream, Editor::GetBodyPartWorldTransform(*s_BodyPart));
+        p_Stream << "," << write_json("relativeTransform") << ":";
+        WriteTransform(p_Stream, Editor::GetBodyPartLocalTransform(*s_BodyPart));
+        p_Stream << ",";
+    }
 
     // Write properties.
     p_Stream << write_json("properties") << ":" << "{";

@@ -83,6 +83,16 @@ public:
     void RebuildEntityTree();
     static QneTransform MatrixToQneTransform(const SMatrix& p_Matrix);
     static int32_t GetEnumValue(const IEnumType* p_Type, const void* p_Data);
+
+    struct BodyPart {
+        ZRenderPrimitiveResource* Mesh;
+        ZSpatialEntity* Outfit;
+    };
+
+    static std::optional<BodyPart> GetBodyPart(ZEntityRef p_Entity);
+    static SMatrix GetBodyPartLocalTransform(const BodyPart& p_BodyPart);
+    static SMatrix GetBodyPartWorldTransform(const BodyPart& p_BodyPart);
+
     static void SetEnumValue(const IEnumType* p_Type, void* p_Data, int32_t p_Value);
 
     void QueueTask(std::function<void()> p_Task);
@@ -162,6 +172,7 @@ private:
         HistoryTarget Target;
         SMatrix OldTransform;
         SMatrix NewTransform;
+        bool IsRelative = false;
     };
 
     struct NameHistoryEntry {
@@ -492,6 +503,13 @@ private:
         ZEntityRef p_Entity, SMatrix p_Transform, bool p_Relative, std::optional<std::string> p_ClientId,
         ChangeMode p_Mode = ChangeMode::Commit
     );
+    void SetBodyPartLocalPosition(const BodyPart& p_BodyPart, const float4& p_Position);
+    void ResetBodyParts();
+    void SetBodyPartTransformInternal(
+        ZEntityRef p_Entity, const BodyPart& p_BodyPart, const SMatrix& p_Transform, bool p_Relative,
+        std::optional<std::string> p_ClientId, ChangeMode p_Mode
+    );
+
     void SetEntityTransformInternal(
         ZEntityRef p_Entity, SMatrix p_Transform, bool p_Relative, std::optional<std::string> p_ClientId,
         ChangeMode p_Mode
@@ -1168,6 +1186,14 @@ private:
     static constexpr const char* c_EntityPropertiesWindowName = ICON_MD_TUNE " Entity properties";
     static constexpr const char* c_AssetBrowserWindowName = ICON_MD_LIBRARY_BOOKS " Asset browser";
     bool m_UseLocalTransforms = false;
+
+    struct MovedPrimitive {
+        const IRenderPrimitive* Primitive = nullptr;
+        float4 OriginalPosition;
+    };
+
+    // By their index in PrimitiveBufferData.
+    std::unordered_map<uint16_t, MovedPrimitive> m_MovedPrimitives;
     bool m_ShowEntityIds = true;
 
     float m_EntityTreeNameScroll = 0.f;
