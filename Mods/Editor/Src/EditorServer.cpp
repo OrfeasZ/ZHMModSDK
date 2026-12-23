@@ -149,6 +149,15 @@ void EditorServer::OnMessage(WebSocket* p_Socket, std::string_view p_Message) no
             Plugin()->SetEntityTransform(s_Selector, s_Transform, s_Relative, s_ClientId);
         });
     }
+    else if (s_Type == "setOutfitPartVertices") {
+        const auto s_Selector = ReadEntitySelector(s_JsonMsg["entity"]);
+        const auto s_Primitive = static_cast<uint32_t>(uint64_t(s_JsonMsg["primitive"]));
+        auto s_Vertices = ReadMeshVertices(s_JsonMsg["vertices"]);
+
+        QueueRequest(s_ClientId, s_MessageId, [s_Selector, s_Primitive, s_Vertices = std::move(s_Vertices)] {
+            Plugin()->SetBodyPartVertices(s_Selector, s_Primitive, s_Vertices);
+        });
+    }
     else if (s_Type == "spawnQnEntity") {
         auto s_QnJson = std::string(std::string_view(s_JsonMsg["qnJson"]));
         const auto s_EntityId = ReadEntityId(s_JsonMsg["entityId"]);
@@ -1288,6 +1297,42 @@ SMatrix EditorServer::ReadTransform(simdjson::ondemand::value p_Transform) {
     );
 
     return { s_Matrix };
+}
+
+std::vector<MeshVertex> EditorServer::ReadMeshVertices(simdjson::ondemand::value p_Vertices) {
+    std::vector<MeshVertex> s_Vertices;
+
+    for (simdjson::ondemand::value s_JsonVertex : p_Vertices) {
+        float s_Values[13];
+        size_t s_Count = 0;
+
+        for (const double s_Value : s_JsonVertex.get_array()) {
+            if (s_Count == std::size(s_Values) || !std::isfinite(s_Value)) {
+                throw std::runtime_error("A vertex must have an index and 12 numbers.");
+            }
+
+            // Only the index needs more than the precision of a float, and only in meshes of over 16 million vertices.
+            s_Values[s_Count++] = static_cast<float>(s_Value);
+        }
+
+        if (s_Count != std::size(s_Values) || s_Values[0] < 0.f) {
+            throw std::runtime_error("A vertex must have an index and 12 numbers.");
+        }
+
+        const auto s_ReadVector = [&](const size_t p_Index) {
+            return float4(s_Values[p_Index], s_Values[p_Index + 1], s_Values[p_Index + 2], 0.f);
+        };
+
+        s_Vertices.push_back({
+            .Index = static_cast<uint32_t>(s_Values[0]),
+            .Position = s_ReadVector(1),
+            .Normal = s_ReadVector(4),
+            .Tangent = s_ReadVector(7),
+            .Binormal = s_ReadVector(10),
+        });
+    }
+
+    return s_Vertices;
 }
 
 ZRuntimeResourceID EditorServer::ReadResourceId(simdjson::ondemand::value p_ResourceId) {

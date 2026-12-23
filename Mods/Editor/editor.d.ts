@@ -143,6 +143,22 @@ declare namespace EditorRequests {
         relative: boolean;
     }
 
+    // Changes the shape of an outfit part, by replacing vertices of its mesh. Only the running game changes, not its
+    // files. The mesh keeps its number of vertices, and its triangles.
+    interface SetOutfitPartVertices {
+        type: 'setOutfitPartVertices';
+
+        // The outfit part, whose details have `outfitPart`.
+        entity: EntitySelector;
+
+        // Which mesh of the PRIM file, counting from 0.
+        primitive: number;
+
+        // Every vertex that is not as in the game's files: its index, and the X, Y and Z of its position, normal, tangent
+        // and bitangent, in the space of the PRIM file. Vertices left out go back to what the game's files have.
+        vertices: number[][];
+    }
+
     interface SpawnEntity {
         type: 'spawnEntity';
 
@@ -273,6 +289,7 @@ type EditorRequest =
     EditorRequests.Hello
     | EditorRequests.SelectEntity
     | EditorRequests.SetEntityTransform
+    | EditorRequests.SetOutfitPartVertices
     | EditorRequests.SpawnEntity
     | EditorRequests.SpawnQnEntity
     | EditorRequests.CreateEntityResources

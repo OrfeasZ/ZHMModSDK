@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
+#include <vector>
 
 #include "EntityTreeNode.h"
 
@@ -19,6 +20,15 @@ struct EntitySelector {
     uint64_t EntityId;
     std::optional<ZRuntimeResourceID> TbluHash;
     std::optional<std::string> PrimHash;
+};
+
+// A vertex of a mesh that is somewhere else than in the game's files, in the space of the mesh.
+struct MeshVertex {
+    uint32_t Index = 0;
+    float4 Position;
+    float4 Normal;
+    float4 Tangent;
+    float4 Binormal;
 };
 
 class EditorServer {
@@ -76,6 +86,7 @@ public:
     static SVector3 ReadVector3(simdjson::ondemand::value p_Vector);
     static EulerAngles ReadRotation(simdjson::ondemand::value p_Rotation);
     static SMatrix ReadTransform(simdjson::ondemand::value p_Transform);
+    static std::vector<MeshVertex> ReadMeshVertices(simdjson::ondemand::value p_Vertices);
     static ZRuntimeResourceID ReadResourceId(simdjson::ondemand::value p_ResourceId);
     static uint64_t ReadEntityId(simdjson::ondemand::value p_EntityId);
 

@@ -228,7 +228,7 @@ SMatrix Editor::GetBodyPartWorldTransform(const BodyPart& p_BodyPart) const {
     return s_Transform * p_BodyPart.Outfit->GetObjectToWorldMatrix();
 }
 
-// Reads the vertices of a mesh the first time it's rotated or scaled.
+// Reads the vertices of a mesh the first time it's rotated, scaled or reshaped.
 bool Editor::ReadOriginalVertices(ChangedMesh& p_Changed) {
     std::vector<VertexBufferCopy::Range> s_Ranges;
 
@@ -255,7 +255,7 @@ bool Editor::ReadOriginalVertices(ChangedMesh& p_Changed) {
             if (s_Element.Format !=
                 (s_IsPosition ? DXGI_FORMAT_R16G16B16A16_SNORM : DXGI_FORMAT_R8G8B8A8_UNORM)) {
                 Logger::Warn(
-                    "[Editor] Can't rotate or scale a mesh with format {} for {}.",
+                    "[Editor] Can't rotate, scale or reshape a mesh with format {} for {}.",
                     static_cast<int>(s_Element.Format), s_Name
                 );
                 return false;
@@ -315,10 +315,18 @@ void Editor::WriteVertices(ChangedMesh& p_Changed) {
     s_NormalTransform.Trans = float4(0.f, 0.f, 0.f, 1.f);
     s_NormalTransform = s_NormalTransform.Inverse().Transposed();
 
-    const bool s_IsChanged = HasRotationOrScale(s_Transform);
+    const bool s_IsTransformed = HasRotationOrScale(s_Transform);
     std::vector<VertexBufferCopy::Range> s_Ranges;
 
     for (ChangedPrimitive& s_Changed : p_Changed.Primitives) {
+        const bool s_IsChanged = s_IsTransformed || !s_Changed.Vertices.empty();
+
+        if (!s_IsChanged && !s_Changed.IsRewritten) {
+            continue;
+        }
+
+        s_Changed.IsRewritten = s_IsChanged;
+
         const SPrimitiveBufferData& s_BufferData = Globals::PrimitiveBufferData[s_Changed.BufferDataIndex];
 
         for (const VertexStream& s_Stream : s_Changed.Streams) {
@@ -340,47 +348,70 @@ void Editor::WriteVertices(ChangedMesh& p_Changed) {
             const float4 s_NewScale = s_Changed.Scale;
             const float4 s_Offset = s_Changed.OriginalBias - s_Center;
 
+            std::vector<const MeshVertex*> s_Moved(s_Data.size() / s_Stream.Stride);
+
+            for (const MeshVertex& s_Vertex : s_Changed.Vertices) {
+                if (s_Vertex.Index < s_Moved.size()) {
+                    s_Moved[s_Vertex.Index] = &s_Vertex;
+                }
+            }
+
             for (size_t i = 0; i + s_Stream.Stride <= s_Data.size(); i += s_Stream.Stride) {
+                const MeshVertex* s_Vertex = s_Moved[i / s_Stream.Stride];
+
                 if (s_Stream.PositionOffset) {
                     int16_t s_Position[4];
                     std::memcpy(s_Position, &s_Data[i + *s_Stream.PositionOffset], sizeof(s_Position));
 
-                    const float4 s_Local = float4(
-                        s_Position[0] / 32767.f, s_Position[1] / 32767.f, s_Position[2] / 32767.f, 0.f
-                    ) * s_Changed.OriginalScale + s_Offset;
-                    const float4 s_Moved = s_Transform.WVectorRotate(s_Local);
+                    const float4 s_Local = s_Vertex
+                        ? s_Vertex->Position - s_Center
+                        : float4(
+                            s_Position[0] / 32767.f, s_Position[1] / 32767.f, s_Position[2] / 32767.f, 0.f
+                        ) * s_Changed.OriginalScale + s_Offset;
+                    const float4 s_New = s_Transform.WVectorRotate(s_Local);
 
                     const auto s_Encode = [](const float p_Value) {
                         return static_cast<int16_t>(std::clamp(std::lround(p_Value * 32767.f), -32767L, 32767L));
                     };
 
-                    s_Position[0] = s_Encode(s_Moved.x / s_NewScale.x);
-                    s_Position[1] = s_Encode(s_Moved.y / s_NewScale.y);
-                    s_Position[2] = s_Encode(s_Moved.z / s_NewScale.z);
+                    s_Position[0] = s_Encode(s_New.x / s_NewScale.x);
+                    s_Position[1] = s_Encode(s_New.y / s_NewScale.y);
+                    s_Position[2] = s_Encode(s_New.z / s_NewScale.z);
                     std::memcpy(&s_Data[i + *s_Stream.PositionOffset], s_Position, sizeof(s_Position));
                 }
 
                 if (s_Stream.NormalOffset) {
                     auto* s_Normal = &s_Data[i + *s_Stream.NormalOffset];
-                    EncodeNormal(s_Normal, s_NormalTransform.WVectorRotate(DecodeNormal(s_Normal)));
+                    EncodeNormal(
+                        s_Normal,
+                        s_NormalTransform.WVectorRotate(s_Vertex ? s_Vertex->Normal : DecodeNormal(s_Normal))
+                    );
                 }
 
-                for (const auto& s_DirectionOffset : { s_Stream.TangentOffset, s_Stream.BinormalOffset }) {
-                    if (s_DirectionOffset) {
-                        auto* s_Direction = &s_Data[i + *s_DirectionOffset];
-                        EncodeNormal(s_Direction, s_Transform.WVectorRotate(DecodeNormal(s_Direction)));
-                    }
+                if (s_Stream.TangentOffset) {
+                    auto* s_Tangent = &s_Data[i + *s_Stream.TangentOffset];
+                    EncodeNormal(
+                        s_Tangent, s_Transform.WVectorRotate(s_Vertex ? s_Vertex->Tangent : DecodeNormal(s_Tangent))
+                    );
+                }
+
+                if (s_Stream.BinormalOffset) {
+                    auto* s_Binormal = &s_Data[i + *s_Stream.BinormalOffset];
+                    EncodeNormal(
+                        s_Binormal,
+                        s_Transform.WVectorRotate(s_Vertex ? s_Vertex->Binormal : DecodeNormal(s_Binormal))
+                    );
                 }
             }
         }
     }
 
-    m_VertexBufferCopy.Write(s_Ranges);
+    if (!s_Ranges.empty()) {
+        m_VertexBufferCopy.Write(s_Ranges);
+    }
 }
 
-bool Editor::SetBodyPartLocalTransform(const BodyPart& p_BodyPart, const SMatrix& p_Transform) {
-    std::scoped_lock s_Lock(m_ChangedMeshesMutex);
-
+Editor::ChangedMesh& Editor::GetOrAddChangedMesh(const BodyPart& p_BodyPart) {
     if (!FindChangedMesh(p_BodyPart.Mesh)) {
         ChangedMesh s_Changed;
 
@@ -400,34 +431,95 @@ bool Editor::SetBodyPartLocalTransform(const BodyPart& p_BodyPart, const SMatrix
         m_ChangedMeshes[p_BodyPart.Mesh] = std::move(s_Changed);
     }
 
-    ChangedMesh& s_Changed = m_ChangedMeshes[p_BodyPart.Mesh];
-    const bool s_WasChanged = HasRotationOrScale(s_Changed.Transform);
-    const bool s_IsChanged = HasRotationOrScale(p_Transform);
+    return m_ChangedMeshes[p_BodyPart.Mesh];
+}
 
-    if (s_IsChanged && (std::abs(p_Transform.Determinant()) < 1e-9f ||
+bool Editor::SetBodyPartLocalTransform(const BodyPart& p_BodyPart, const SMatrix& p_Transform) {
+    std::scoped_lock s_Lock(m_ChangedMeshesMutex);
+    ChangedMesh& s_Changed = GetOrAddChangedMesh(p_BodyPart);
+
+    if (HasRotationOrScale(p_Transform) && (std::abs(p_Transform.Determinant()) < 1e-9f ||
         (!s_Changed.HasVertices && !ReadOriginalVertices(s_Changed)))) {
         return false;
     }
 
     s_Changed.Transform = p_Transform;
+    ApplyMeshChanges(s_Changed);
+
+    return true;
+}
+
+// Replaces the vertices of a part's mesh that are not where the game's files have them. All others go back there.
+void Editor::SetBodyPartVertices(
+    const EntitySelector p_Selector, const uint32_t p_Primitive, std::vector<MeshVertex> p_Vertices
+) {
+    const auto s_Entity = FindEntity(p_Selector);
+
+    if (!s_Entity) {
+        throw std::runtime_error("Could not find entity for the given selector.");
+    }
+
+    const auto s_BodyPart = GetBodyPart(s_Entity);
+
+    if (!s_BodyPart) {
+        throw std::runtime_error("The entity is not a part of an outfit.");
+    }
+
+    std::scoped_lock s_Lock(m_ChangedMeshesMutex);
+    ChangedMesh& s_Changed = GetOrAddChangedMesh(*s_BodyPart);
+
+    if (p_Primitive >= s_Changed.Primitives.size()) {
+        throw std::runtime_error("The outfit part has no such primitive.");
+    }
+
+    if (!s_Changed.HasVertices && !ReadOriginalVertices(s_Changed)) {
+        throw std::runtime_error("Could not read the vertices of the outfit part.");
+    }
+
+    ChangedPrimitive& s_Primitive = s_Changed.Primitives[p_Primitive];
+
+    for (const VertexStream& s_Stream : s_Primitive.Streams) {
+        const size_t s_Count = s_Stream.Original.size() / s_Stream.Stride;
+
+        if (std::ranges::any_of(p_Vertices, [&](const MeshVertex& p_Vertex) { return p_Vertex.Index >= s_Count; })) {
+            throw std::runtime_error("The outfit part has fewer vertices than the mesh it was given.");
+        }
+    }
+
+    s_Primitive.Vertices = std::move(p_Vertices);
+    ApplyMeshChanges(s_Changed);
+}
+
+void Editor::ApplyMeshChanges(ChangedMesh& p_Changed) {
+    const SMatrix& s_Transform = p_Changed.Transform;
+    const bool s_IsTransformed = HasRotationOrScale(s_Transform);
 
     // The positions are stored relative to the size of the mesh, so it must be large enough for any rotation.
     // Whole steps keep it the same during most of a drag.
     const float s_LargestScale = std::max({
-        p_Transform.XAxis.Length3(), p_Transform.YAxis.Length3(), p_Transform.ZAxis.Length3()
+        s_Transform.XAxis.Length3(), s_Transform.YAxis.Length3(), s_Transform.ZAxis.Length3()
     });
-    const float s_ScaleStep = std::exp2(std::ceil(std::log2(s_LargestScale) - 1e-4f));
-    const float4 s_Center = s_Changed.Primitives[0].OriginalBias;
+    const float4 s_Center = p_Changed.Primitives[0].OriginalBias;
 
-    for (ChangedPrimitive& s_Primitive : s_Changed.Primitives) {
+    for (ChangedPrimitive& s_Primitive : p_Changed.Primitives) {
         auto& s_BufferData = Globals::PrimitiveBufferData[s_Primitive.BufferDataIndex];
+        const bool s_IsChanged = s_IsTransformed || !s_Primitive.Vertices.empty();
         const float4 s_Middle = s_IsChanged ? s_Center : s_Primitive.OriginalBias;
 
         s_Primitive.Scale = s_Primitive.OriginalScale;
 
         if (s_IsChanged) {
-            const float s_Radius = (s_Primitive.OriginalScale.Length3() +
-                (s_Primitive.OriginalBias - s_Center).Length3()) * s_ScaleStep;
+            const float s_OriginalRadius = std::max(
+                s_Primitive.OriginalScale.Length3() + (s_Primitive.OriginalBias - s_Center).Length3(), 1e-4f
+            );
+            float s_Radius = s_OriginalRadius;
+
+            for (const MeshVertex& s_Vertex : s_Primitive.Vertices) {
+                s_Radius = std::max(s_Radius, (s_Vertex.Position - s_Center).Length3());
+            }
+
+            s_Radius = s_OriginalRadius *
+                std::exp2(std::ceil(std::log2(s_Radius / s_OriginalRadius * s_LargestScale) - 1e-4f));
 
             s_Primitive.Scale.x = s_Radius;
             s_Primitive.Scale.y = s_Radius;
@@ -435,16 +527,12 @@ bool Editor::SetBodyPartLocalTransform(const BodyPart& p_BodyPart, const SMatrix
         }
 
         s_BufferData.vPositionScale = s_Primitive.Scale;
-        s_BufferData.vPositionBias.x = s_Middle.x + p_Transform.Trans.x;
-        s_BufferData.vPositionBias.y = s_Middle.y + p_Transform.Trans.y;
-        s_BufferData.vPositionBias.z = s_Middle.z + p_Transform.Trans.z;
+        s_BufferData.vPositionBias.x = s_Middle.x + s_Transform.Trans.x;
+        s_BufferData.vPositionBias.y = s_Middle.y + s_Transform.Trans.y;
+        s_BufferData.vPositionBias.z = s_Middle.z + s_Transform.Trans.z;
     }
 
-    if (s_IsChanged || s_WasChanged) {
-        WriteVertices(s_Changed);
-    }
-
-    return true;
+    WriteVertices(p_Changed);
 }
 
 // Meshes can stay loaded when a level restarts, so we put them back.
@@ -458,18 +546,13 @@ void Editor::ResetBodyParts() {
             continue;
         }
 
-        const bool s_WasChanged = HasRotationOrScale(s_Changed.Transform);
         s_Changed.Transform = SMatrix();
 
-        for (const ChangedPrimitive& s_Primitive : s_Changed.Primitives) {
-            auto& s_BufferData = Globals::PrimitiveBufferData[s_Primitive.BufferDataIndex];
-            s_BufferData.vPositionScale = s_Primitive.OriginalScale;
-            s_BufferData.vPositionBias = s_Primitive.OriginalBias;
+        for (ChangedPrimitive& s_Primitive : s_Changed.Primitives) {
+            s_Primitive.Vertices.clear();
         }
 
-        if (s_WasChanged) {
-            WriteVertices(s_Changed);
-        }
+        ApplyMeshChanges(s_Changed);
     }
 
     m_ChangedMeshes.clear();

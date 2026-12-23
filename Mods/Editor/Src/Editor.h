@@ -64,6 +64,7 @@ public:
     void SetEntityTransform(
         EntitySelector p_Selector, SMatrix p_Transform, bool p_Relative, std::optional<std::string> p_ClientId
     );
+    void SetBodyPartVertices(EntitySelector p_Selector, uint32_t p_Primitive, std::vector<MeshVertex> p_Vertices);
     void SpawnQnEntity(
         const std::string& p_QnJson, uint64_t p_EntityId, std::string p_Name, std::optional<std::string> p_ClientId
     );
@@ -514,6 +515,8 @@ private:
     const ChangedMesh* FindChangedMesh(const ZRenderPrimitiveResource* p_Mesh) const;
     bool ReadOriginalVertices(ChangedMesh& p_Changed);
     void WriteVertices(ChangedMesh& p_Changed);
+    ChangedMesh& GetOrAddChangedMesh(const BodyPart& p_BodyPart);
+    void ApplyMeshChanges(ChangedMesh& p_Changed);
     bool SetBodyPartLocalTransform(const BodyPart& p_BodyPart, const SMatrix& p_Transform);
     bool SetBodyPartProperty(
         ZEntityRef p_Entity, uint32_t p_PropertyId, std::string_view p_JsonValue,
@@ -1219,9 +1222,15 @@ private:
         float4 OriginalBias;
         float4 Scale;
         std::vector<VertexStream> Streams;
+
+        // The vertices that another program moved.
+        std::vector<MeshVertex> Vertices;
+
+        // Whether the game's buffers hold other vertices than the game's files.
+        bool IsRewritten = false;
     };
 
-    // The mesh of an outfit part that was moved, rotated or scaled.
+    // The mesh of an outfit part that was moved, rotated, scaled or reshaped.
     struct ChangedMesh {
         SMatrix Transform;
         bool HasVertices = false;
