@@ -87,10 +87,22 @@ type EntityBaseDetails = GameEntityBaseDetails | EditorEntityBaseDetails;
 type UnknownPropertyName = `~${HexInt32}`;
 type PropertyName = string | UnknownPropertyName;
 
+interface OutfitPart {
+    // The resource id / hash of the part's mesh (PRIM).
+    mesh: ResourceId;
+
+    // The middle of the mesh as it is in the game's files, in the space of the outfit.
+    center: Vec3;
+}
+
 interface EntityData extends EntityBaseData {
     parent?: EntitySelector;
     transform?: Transform;
     relativeTransform?: Transform;
+    // Set for the parts of an outfit, such as a jacket, whose mesh the outfit draws on its bones. Such a part has no
+    // transform of its own: its `relativeTransform` is the change to its mesh, in the space of the outfit and around
+    // `center`. It is only a preview, which the game's files can't hold.
+    outfitPart?: OutfitPart;
     properties: Record<PropertyName, PropertyValue>;
     interfaces: string[];
 }
@@ -243,6 +255,15 @@ declare namespace EditorRequests {
         msgId?: number;
     }
 
+    // Request the entity that is selected in the editor, for a program that connects after it was selected.
+    // The response is an `entitySelected` or `entityDeselected` event.
+    interface GetSelectedEntity {
+        type: 'getSelectedEntity';
+
+        // A message id to include in the response in order to match it to the request.
+        msgId?: number;
+    }
+
     interface RebuildEntityTree {
         type: 'rebuildEntityTree';
     }
@@ -263,6 +284,7 @@ type EditorRequest =
     | EditorRequests.GetEntityDetails
     | EditorRequests.GetHitmanEntity
     | EditorRequests.GetCameraEntity
+    | EditorRequests.GetSelectedEntity
     | EditorRequests.RebuildEntityTree;
 
 // Events from the editor to a third party program.

@@ -244,6 +244,11 @@ void EditorServer::OnMessage(WebSocket* p_Socket, std::string_view p_Message) no
             SendCameraEntity(s_ClientId, s_MessageId);
         });
     }
+    else if (s_Type == "getSelectedEntity") {
+        QueueRequest(s_ClientId, s_MessageId, [this, s_ClientId, s_MessageId] {
+            SendSelectedEntity(s_ClientId, s_MessageId);
+        });
+    }
     else if (s_Type == "rebuildEntityTree") {
         QueueRequest(s_ClientId, s_MessageId, [] {
             Plugin()->RebuildEntityTree();
@@ -369,6 +374,40 @@ void EditorServer::SendCameraEntity(const std::string& p_ClientId, std::optional
     SendToClient(p_ClientId, s_Event.str());
 }
 
+void EditorServer::SendSelectedEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId) {
+    if (!m_Enabled) {
+        Logger::Info("[Editor] EditorServer disabled. Skipping SendSelectedEntity.");
+        return;
+    }
+
+    std::ostringstream s_Event;
+
+    s_Event << "{";
+
+    if (p_MessageId) {
+        s_Event << write_json("msgId") << ":" << write_json(*p_MessageId) << ",";
+    }
+
+    // The tree has nodes that are no entities, such as the one that holds the spawned ones.
+    const auto s_Entity = Plugin()->GetSelectedEntity();
+    WriteSelectedEntity(s_Event, Plugin()->IsSpecialEntityTreeNode(s_Entity) ? ZEntityRef() : s_Entity);
+
+    s_Event << "}";
+
+    SendToClient(p_ClientId, s_Event.str());
+}
+
+void EditorServer::WriteSelectedEntity(std::ostream& p_Stream, ZEntityRef p_Entity) {
+    if (!p_Entity) {
+        p_Stream << write_json("type") << ":" << write_json("entityDeselected");
+    }
+    else {
+        p_Stream << write_json("type") << ":" << write_json("entitySelected") << ",";
+        p_Stream << write_json("entity") << ":";
+        WriteEntityDetails(p_Stream, p_Entity);
+    }
+}
+
 void EditorServer::SendError(
     const std::string& p_ClientId, std::string p_Message, std::optional<int64_t> p_MessageId
 ) {
@@ -396,16 +435,7 @@ void EditorServer::OnEntitySelected(ZEntityRef p_Entity, std::optional<std::stri
     std::ostringstream s_Event;
 
     s_Event << "{";
-
-    if (!p_Entity) {
-        s_Event << write_json("type") << ":" << write_json("entityDeselected");
-    }
-    else {
-        s_Event << write_json("type") << ":" << write_json("entitySelected") << ",";
-        s_Event << write_json("entity") << ":";
-        WriteEntityDetails(s_Event, p_Entity);
-    }
-
+    WriteSelectedEntity(s_Event, p_Entity);
     s_Event << "}";
 
     PublishEvent(s_Event.str(), p_ByClient);
@@ -896,14 +926,8 @@ void EditorServer::WriteEntityDetails(std::ostream& p_Stream, ZEntityRef p_Entit
         }
 
         if (!s_DoesntHaveParent) {
-            const auto s_ParentTransInv = s_ParentTrans.Inverse();
-
-            auto s_LocalTrans = s_ParentTransInv * s_Trans;
-            s_LocalTrans.Trans = s_Trans.Trans - s_ParentTrans.Trans;
-            s_LocalTrans.Trans.w = 1.f;
-
             p_Stream << write_json("relativeTransform") << ":";
-            WriteTransform(p_Stream, s_LocalTrans);
+            WriteTransform(p_Stream, s_Trans * s_ParentTrans.Inverse());
             p_Stream << ",";
         }
     }
@@ -913,6 +937,13 @@ void EditorServer::WriteEntityDetails(std::ostream& p_Stream, ZEntityRef p_Entit
         p_Stream << "," << write_json("relativeTransform") << ":";
         WriteTransform(p_Stream, Plugin()->GetBodyPartLocalTransform(*s_BodyPart));
         p_Stream << ",";
+
+        const float4 s_Center = Plugin()->GetBodyPartCenter(*s_BodyPart);
+
+        p_Stream << write_json("outfitPart") << ":{" << write_json("mesh") << ":"
+            << write_json(std::format("{:016X}", s_BodyPart->MeshId.GetID())) << "," << write_json("center") << ":";
+        WriteVector3(p_Stream, s_Center.x, s_Center.y, s_Center.z);
+        p_Stream << "},";
     }
 
     // Write properties.

@@ -16,7 +16,7 @@
 
 // The parts of an outfit, such as its jacket and shoes, have no transform. The outfit draws their meshes on its bones, so
 // we move a part by moving the vertices of its mesh.
-static ZRenderPrimitiveResource* GetEntityMesh(const ZEntityRef p_Entity) {
+static ZRenderPrimitiveResource* GetEntityMesh(const ZEntityRef p_Entity, ZRuntimeResourceID& p_MeshId) {
     const auto s_Value = p_Entity.GetProperty<ZResourcePtr>("m_pMeshResource");
 
     if (s_Value.IsEmpty() || !s_Value.GetTypeID() || !s_Value.GetTypeID()->GetTypeInfo() ||
@@ -36,6 +36,8 @@ static ZRenderPrimitiveResource* GetEntityMesh(const ZEntityRef p_Entity) {
     if (!s_Resource || s_Resource->m_Primitives.size() == 0) {
         return nullptr;
     }
+
+    p_MeshId = s_Mesh->GetResourceInfo().rid;
 
     return s_Resource;
 }
@@ -65,8 +67,8 @@ static ZEntityBlueprintFactoryBase* FindBlueprintFactory(
 }
 
 // The root of a part's template can pass on the body part of an entity inside it instead of having the mesh itself.
-static ZRenderPrimitiveResource* GetBodyPartMesh(const ZEntityRef p_Entity) {
-    if (auto* s_Mesh = GetEntityMesh(p_Entity)) {
+static ZRenderPrimitiveResource* GetBodyPartMesh(const ZEntityRef p_Entity, ZRuntimeResourceID& p_MeshId) {
+    if (auto* s_Mesh = GetEntityMesh(p_Entity, p_MeshId)) {
         return s_Mesh;
     }
 
@@ -95,7 +97,7 @@ static ZRenderPrimitiveResource* GetBodyPartMesh(const ZEntityRef p_Entity) {
             continue;
         }
 
-        if (auto* s_Mesh = GetEntityMesh(s_SubEntity)) {
+        if (auto* s_Mesh = GetEntityMesh(s_SubEntity, p_MeshId)) {
             return s_Mesh;
         }
     }
@@ -108,7 +110,8 @@ std::optional<Editor::BodyPart> Editor::GetBodyPart(const ZEntityRef p_Entity) {
         return std::nullopt;
     }
 
-    auto* s_Mesh = GetBodyPartMesh(p_Entity);
+    ZRuntimeResourceID s_MeshId;
+    auto* s_Mesh = GetBodyPartMesh(p_Entity, s_MeshId);
 
     if (!s_Mesh) {
         return std::nullopt;
@@ -116,7 +119,11 @@ std::optional<Editor::BodyPart> Editor::GetBodyPart(const ZEntityRef p_Entity) {
 
     for (ZEntityRef s_Parent = p_Entity.GetLogicalParent(); s_Parent; s_Parent = s_Parent.GetLogicalParent()) {
         if (auto* s_Outfit = s_Parent.QueryInterface<ZSpatialEntity>()) {
-            return BodyPart { .Mesh = s_Mesh, .Outfit = s_Outfit };
+            return BodyPart {
+                .Mesh = s_Mesh,
+                .MeshId = s_MeshId,
+                .Outfit = s_Outfit,
+            };
         }
     }
 

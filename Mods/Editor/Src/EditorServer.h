@@ -55,12 +55,14 @@ private:
     static void SendWelcome(WebSocket* p_Socket);
     void SendHitmanEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId);
     void SendCameraEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId);
+    void SendSelectedEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId);
     void SendError(const std::string& p_ClientId, std::string p_Message, std::optional<int64_t> p_MessageId);
     void SendEntityList(
         const std::string& p_ClientId, std::shared_ptr<EntityTreeNode> p_Tree, std::optional<int64_t> p_MessageId
     );
     void SendEntityDetails(const std::string& p_ClientId, ZEntityRef p_Entity, std::optional<int64_t> p_MessageId);
     static void WriteEntityDetails(std::ostream& p_Stream, ZEntityRef p_Entity);
+    static void WriteSelectedEntity(std::ostream& p_Stream, ZEntityRef p_Entity);
     static void WriteVector3(std::ostream& p_Stream, double p_X, double p_Y, double p_Z);
     static void WriteRotation(std::ostream& p_Stream, double p_Yaw, double p_Pitch, double p_Roll);
     static void WriteQuat(std::ostream& p_Stream, double p_x, double p_y, double p_z, double p_w);

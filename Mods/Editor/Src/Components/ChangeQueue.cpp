@@ -201,11 +201,7 @@ void Editor::SetEntityTransformInternal(
         }
 
         // Calculate world transform based on the provided relative transform.
-        auto s_WorldTrans = p_Transform * s_ParentTrans;
-        s_WorldTrans.Trans = s_ParentTrans.Trans + p_Transform.Trans;
-        s_WorldTrans.Trans.w = 1.f;
-
-        s_SpatialEntity->SetObjectToWorldMatrixFromEditor(s_WorldTrans);
+        s_SpatialEntity->SetObjectToWorldMatrixFromEditor(p_Transform * s_ParentTrans);
     }
 
     if (p_Mode == ChangeMode::Preview) {

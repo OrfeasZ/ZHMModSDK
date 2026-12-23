@@ -77,6 +77,7 @@ public:
     void SignalEntityPin(EntitySelector p_Selector, uint32_t p_PinId, bool p_Output);
     void LockEntityTree() { m_CachedEntityTreeMutex.lock_shared(); }
     std::shared_ptr<EntityTreeNode> GetEntityTree() { return m_CachedEntityTree; }
+    ZEntityRef GetSelectedEntity() const { return m_SelectedEntity; }
     bool IsSpecialEntityTreeNode(ZEntityRef p_Entity) const;
     void UnlockEntityTree() { m_CachedEntityTreeMutex.unlock_shared(); }
     std::string GetEntityName(ZEntityRef p_Entity, bool p_WithID = true);
@@ -87,12 +88,14 @@ public:
 
     struct BodyPart {
         ZRenderPrimitiveResource* Mesh;
+        ZRuntimeResourceID MeshId;
         ZSpatialEntity* Outfit;
     };
 
     static std::optional<BodyPart> GetBodyPart(ZEntityRef p_Entity);
     SMatrix GetBodyPartLocalTransform(const BodyPart& p_BodyPart) const;
     SMatrix GetBodyPartWorldTransform(const BodyPart& p_BodyPart) const;
+    float4 GetBodyPartCenter(const BodyPart& p_BodyPart) const;
 
     // The scale of an outfit part has its own property for clients, as it does for other meshes.
     static SMatrix WithoutScale(SMatrix p_Transform);
@@ -509,7 +512,6 @@ private:
     );
     struct ChangedMesh;
     const ChangedMesh* FindChangedMesh(const ZRenderPrimitiveResource* p_Mesh) const;
-    float4 GetBodyPartCenter(const BodyPart& p_BodyPart) const;
     bool ReadOriginalVertices(ChangedMesh& p_Changed);
     void WriteVertices(ChangedMesh& p_Changed);
     bool SetBodyPartLocalTransform(const BodyPart& p_BodyPart, const SMatrix& p_Transform);
