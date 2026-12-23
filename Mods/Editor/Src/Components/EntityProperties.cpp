@@ -95,7 +95,7 @@ void Editor::DrawEntityPropertiesWindow() {
             BeginPanelPadding("##BodyPart");
             ImGui::PushTextWrapPos(0.f);
             ImGui::TextColored(
-                c_MutedTextColor, "Use the move gizmo to move this outfit part. Everyone who wears it is affected."
+                c_MutedTextColor, "Use the gizmo to move, rotate or scale this outfit part. Everyone who wears it is affected."
             );
             ImGui::PopTextWrapPos();
             EndPanelPadding();

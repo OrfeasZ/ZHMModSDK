@@ -17,6 +17,7 @@
 
 #include <DirectXTex.h>
 
+#include "Components/VertexBufferCopy.h"
 #include "Glacier/ZEntity.h"
 #include "Glacier/ZInput.h"
 #include "Glacier/ZFreeCamera.h"
@@ -90,8 +91,11 @@ public:
     };
 
     static std::optional<BodyPart> GetBodyPart(ZEntityRef p_Entity);
-    static SMatrix GetBodyPartLocalTransform(const BodyPart& p_BodyPart);
-    static SMatrix GetBodyPartWorldTransform(const BodyPart& p_BodyPart);
+    SMatrix GetBodyPartLocalTransform(const BodyPart& p_BodyPart) const;
+    SMatrix GetBodyPartWorldTransform(const BodyPart& p_BodyPart) const;
+
+    // The scale of an outfit part has its own property for clients, as it does for other meshes.
+    static SMatrix WithoutScale(SMatrix p_Transform);
 
     static void SetEnumValue(const IEnumType* p_Type, void* p_Data, int32_t p_Value);
 
@@ -503,7 +507,16 @@ private:
         ZEntityRef p_Entity, SMatrix p_Transform, bool p_Relative, std::optional<std::string> p_ClientId,
         ChangeMode p_Mode = ChangeMode::Commit
     );
-    void SetBodyPartLocalPosition(const BodyPart& p_BodyPart, const float4& p_Position);
+    struct ChangedMesh;
+    const ChangedMesh* FindChangedMesh(const ZRenderPrimitiveResource* p_Mesh) const;
+    float4 GetBodyPartCenter(const BodyPart& p_BodyPart) const;
+    bool ReadOriginalVertices(ChangedMesh& p_Changed);
+    void WriteVertices(ChangedMesh& p_Changed);
+    bool SetBodyPartLocalTransform(const BodyPart& p_BodyPart, const SMatrix& p_Transform);
+    bool SetBodyPartProperty(
+        ZEntityRef p_Entity, uint32_t p_PropertyId, std::string_view p_JsonValue,
+        const std::optional<std::string>& p_ClientId
+    );
     void ResetBodyParts();
     void SetBodyPartTransformInternal(
         ZEntityRef p_Entity, const BodyPart& p_BodyPart, const SMatrix& p_Transform, bool p_Relative,
@@ -1187,13 +1200,35 @@ private:
     static constexpr const char* c_AssetBrowserWindowName = ICON_MD_LIBRARY_BOOKS " Asset browser";
     bool m_UseLocalTransforms = false;
 
-    struct MovedPrimitive {
-        const IRenderPrimitive* Primitive = nullptr;
-        float4 OriginalPosition;
+    struct VertexStream {
+        uint32_t Slot = 0;
+        uint32_t Stride = 0;
+        std::optional<uint32_t> PositionOffset;
+        std::optional<uint32_t> NormalOffset;
+        std::optional<uint32_t> TangentOffset;
+        std::optional<uint32_t> BinormalOffset;
+        std::vector<uint8_t> Original;
     };
 
-    // By their index in PrimitiveBufferData.
-    std::unordered_map<uint16_t, MovedPrimitive> m_MovedPrimitives;
+    struct ChangedPrimitive {
+        const IRenderPrimitive* Primitive = nullptr;
+        uint16_t BufferDataIndex = 0;
+        float4 OriginalScale;
+        float4 OriginalBias;
+        float4 Scale;
+        std::vector<VertexStream> Streams;
+    };
+
+    // The mesh of an outfit part that was moved, rotated or scaled.
+    struct ChangedMesh {
+        SMatrix Transform;
+        bool HasVertices = false;
+        std::vector<ChangedPrimitive> Primitives;
+    };
+
+    mutable std::mutex m_ChangedMeshesMutex;
+    std::unordered_map<const ZRenderPrimitiveResource*, ChangedMesh> m_ChangedMeshes;
+    VertexBufferCopy m_VertexBufferCopy;
     bool m_ShowEntityIds = true;
 
     float m_EntityTreeNameScroll = 0.f;

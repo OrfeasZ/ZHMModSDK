@@ -1,9 +1,18 @@
 #include <Editor.h>
 
+#include "Logging.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <ranges>
+
 #include <Globals.h>
+#include <Glacier/Hash.h>
 #include <Glacier/ZGeomEntity.h>
 #include <Glacier/ZResource.h>
 #include <Glacier/ZSpatialEntity.h>
+#include <ResourceLib_HM3.h>
 
 // The parts of an outfit, such as its jacket and shoes, have no transform. The outfit draws their meshes on its bones, so
 // we move a part by moving the vertices of its mesh.
@@ -118,54 +127,345 @@ static SPrimitiveBufferData& GetBufferData(const ZRenderPrimitiveResource* p_Mes
     return Globals::PrimitiveBufferData[p_Mesh->m_Primitives[p_Index].m_pObject->m_BufferDataIndex];
 }
 
-// The middle of the part's mesh in the space of the outfit.
-SMatrix Editor::GetBodyPartLocalTransform(const BodyPart& p_BodyPart) {
-    SMatrix s_Transform;
-    s_Transform.Trans = GetBufferData(p_BodyPart.Mesh, 0).vPositionBias;
-    s_Transform.Trans.w = 1.f;
+static bool HasRotationOrScale(const SMatrix& p_Transform) {
+    const SMatrix s_Identity;
 
-    return s_Transform;
+    return (p_Transform.XAxis - s_Identity.XAxis).Length3() > 1e-5f ||
+        (p_Transform.YAxis - s_Identity.YAxis).Length3() > 1e-5f ||
+        (p_Transform.ZAxis - s_Identity.ZAxis).Length3() > 1e-5f;
 }
 
-SMatrix Editor::GetBodyPartWorldTransform(const BodyPart& p_BodyPart) {
-    SMatrix s_Transform = p_BodyPart.Outfit->GetObjectToWorldMatrix();
-    s_Transform.Trans = s_Transform.WVectorTransform(GetBodyPartLocalTransform(p_BodyPart).Trans);
-    s_Transform.Trans.w = 1.f;
+static bool IsSameScale(const SMatrix& p_A, const SMatrix& p_B) {
+    const SVector3 s_A = p_A.GetScale();
+    const SVector3 s_B = p_B.GetScale();
 
-    return s_Transform;
+    return std::abs(s_A.x - s_B.x) < 1e-3f && std::abs(s_A.y - s_B.y) < 1e-3f && std::abs(s_A.z - s_B.z) < 1e-3f;
 }
 
-void Editor::SetBodyPartLocalPosition(const BodyPart& p_BodyPart, const float4& p_Position) {
-    const float4 s_Offset = p_Position - GetBodyPartLocalTransform(p_BodyPart).Trans;
+static bool IsSamePlacement(const SMatrix& p_A, const SMatrix& p_B) {
+    const SMatrix s_A = Editor::WithoutScale(p_A);
+    const SMatrix s_B = Editor::WithoutScale(p_B);
 
-    for (size_t i = 0; i < p_BodyPart.Mesh->m_Primitives.size(); ++i) {
-        const auto* s_Primitive = p_BodyPart.Mesh->m_Primitives[i].m_pObject;
-        auto& s_Position = Globals::PrimitiveBufferData[s_Primitive->m_BufferDataIndex].vPositionBias;
+    return (s_A.XAxis - s_B.XAxis).Length3() < 1e-3f && (s_A.YAxis - s_B.YAxis).Length3() < 1e-3f &&
+        (s_A.ZAxis - s_B.ZAxis).Length3() < 1e-3f && (s_A.Trans - s_B.Trans).Length3() < 1e-4f;
+}
 
-        // The game can use the same slot for another mesh once this one is unloaded.
-        auto& s_Moved = m_MovedPrimitives[s_Primitive->m_BufferDataIndex];
+SMatrix Editor::WithoutScale(SMatrix p_Transform) {
+    for (float4* s_Axis : { &p_Transform.XAxis, &p_Transform.YAxis, &p_Transform.ZAxis }) {
+        *s_Axis = *s_Axis * (1.f / std::max(s_Axis->Length3(), 1e-9f));
+    }
 
-        if (s_Moved.Primitive != s_Primitive) {
-            s_Moved = { .Primitive = s_Primitive, .OriginalPosition = s_Position };
+    return p_Transform;
+}
+
+static float4 DecodeNormal(const uint8_t* p_Data) {
+    return { p_Data[0] / 127.5f - 1.f, p_Data[1] / 127.5f - 1.f, p_Data[2] / 127.5f - 1.f, 0.f };
+}
+
+// Leaves the fourth byte alone, as it isn't part of the direction.
+static void EncodeNormal(uint8_t* p_Data, float4 p_Normal) {
+    const float s_Length = p_Normal.Length3();
+
+    if (s_Length < 1e-6f) {
+        return;
+    }
+
+    p_Normal = p_Normal * (127.5f / s_Length);
+    p_Data[0] = static_cast<uint8_t>(std::clamp(std::lround(p_Normal.x + 127.5f), 0L, 255L));
+    p_Data[1] = static_cast<uint8_t>(std::clamp(std::lround(p_Normal.y + 127.5f), 0L, 255L));
+    p_Data[2] = static_cast<uint8_t>(std::clamp(std::lround(p_Normal.z + 127.5f), 0L, 255L));
+}
+
+const Editor::ChangedMesh* Editor::FindChangedMesh(const ZRenderPrimitiveResource* p_Mesh) const {
+    const auto s_It = m_ChangedMeshes.find(p_Mesh);
+
+    if (s_It == m_ChangedMeshes.end() || s_It->second.Primitives.size() != p_Mesh->m_Primitives.size()) {
+        return nullptr;
+    }
+
+    // The game can load another mesh in the same place once this one is unloaded.
+    for (size_t i = 0; i < p_Mesh->m_Primitives.size(); ++i) {
+        if (s_It->second.Primitives[i].Primitive != p_Mesh->m_Primitives[i].m_pObject) {
+            return nullptr;
+        }
+    }
+
+    return &s_It->second;
+}
+
+// The change to the part in the space of the outfit, which rotates and scales it around the middle of its mesh. The
+// identity leaves the part as it is in the game's files.
+SMatrix Editor::GetBodyPartLocalTransform(const BodyPart& p_BodyPart) const {
+    std::scoped_lock s_Lock(m_ChangedMeshesMutex);
+    const auto* s_Changed = FindChangedMesh(p_BodyPart.Mesh);
+
+    return s_Changed ? s_Changed->Transform : SMatrix();
+}
+
+// The middle of the part's mesh before any change, in the space of the outfit.
+float4 Editor::GetBodyPartCenter(const BodyPart& p_BodyPart) const {
+    std::scoped_lock s_Lock(m_ChangedMeshesMutex);
+    const auto* s_Changed = FindChangedMesh(p_BodyPart.Mesh);
+    float4 s_Center = s_Changed
+        ? s_Changed->Primitives[0].OriginalBias
+        : GetBufferData(p_BodyPart.Mesh, 0).vPositionBias;
+    s_Center.w = 0.f;
+
+    return s_Center;
+}
+
+SMatrix Editor::GetBodyPartWorldTransform(const BodyPart& p_BodyPart) const {
+    SMatrix s_Transform = GetBodyPartLocalTransform(p_BodyPart);
+    s_Transform.Trans = s_Transform.Trans + GetBodyPartCenter(p_BodyPart);
+
+    return s_Transform * p_BodyPart.Outfit->GetObjectToWorldMatrix();
+}
+
+// Reads the vertices of a mesh the first time it's rotated or scaled.
+bool Editor::ReadOriginalVertices(ChangedMesh& p_Changed) {
+    std::vector<VertexBufferCopy::Range> s_Ranges;
+
+    for (ChangedPrimitive& s_Changed : p_Changed.Primitives) {
+        const SPrimitiveBufferData& s_BufferData = Globals::PrimitiveBufferData[s_Changed.BufferDataIndex];
+        const auto* s_Layout = s_BufferData.m_pInputLayout;
+
+        s_Changed.Streams.clear();
+
+        if (!s_Layout || s_Layout->m_nNumElements > std::size(s_Layout->m_ElementDesc)) {
+            return false;
         }
 
-        s_Position.x += s_Offset.x;
-        s_Position.y += s_Offset.y;
-        s_Position.z += s_Offset.z;
+        for (uint32_t i = 0; i < s_Layout->m_nNumElements; ++i) {
+            const auto& s_Element = s_Layout->m_ElementDesc[i];
+            const std::string_view s_Name = s_Element.SemanticName ? s_Element.SemanticName : "";
+            const bool s_IsPosition = s_Name == "POSITION";
+
+            if (s_Element.SemanticIndex != 0 || s_Element.InputSlot >= std::size(s_BufferData.m_pVertexBuffers) ||
+                (!s_IsPosition && s_Name != "NORMAL" && s_Name != "TANGENT" && s_Name != "BINORMAL")) {
+                continue;
+            }
+
+            if (s_Element.Format !=
+                (s_IsPosition ? DXGI_FORMAT_R16G16B16A16_SNORM : DXGI_FORMAT_R8G8B8A8_UNORM)) {
+                Logger::Warn(
+                    "[Editor] Can't rotate or scale a mesh with format {} for {}.",
+                    static_cast<int>(s_Element.Format), s_Name
+                );
+                return false;
+            }
+
+            const auto* s_Buffer = s_BufferData.m_pVertexBuffers[s_Element.InputSlot];
+
+            if (!s_Buffer || !s_Buffer->m_pResource || s_Buffer->m_nStride == 0) {
+                return false;
+            }
+
+            auto s_Stream = std::ranges::find(s_Changed.Streams, s_Element.InputSlot, &VertexStream::Slot);
+
+            if (s_Stream == s_Changed.Streams.end()) {
+                s_Changed.Streams.push_back({ .Slot = s_Element.InputSlot, .Stride = s_Buffer->m_nStride });
+                s_Stream = std::prev(s_Changed.Streams.end());
+
+                s_Ranges.push_back({
+                    .Resource = s_Buffer->m_pResource,
+                    .Offset = s_Buffer->m_nOffset,
+                    .Data = std::vector<uint8_t>(s_Buffer->m_nSize),
+                });
+            }
+
+            if (s_IsPosition) {
+                s_Stream->PositionOffset = s_Element.AlignedByteOffset;
+            }
+            else {
+                (s_Name == "NORMAL" ? s_Stream->NormalOffset
+                    : s_Name == "TANGENT" ? s_Stream->TangentOffset
+                    : s_Stream->BinormalOffset) = s_Element.AlignedByteOffset;
+            }
+        }
     }
+
+    if (s_Ranges.empty() || !m_VertexBufferCopy.Read(s_Ranges)) {
+        return false;
+    }
+
+    size_t s_Range = 0;
+
+    for (ChangedPrimitive& s_Changed : p_Changed.Primitives) {
+        for (VertexStream& s_Stream : s_Changed.Streams) {
+            s_Stream.Original = std::move(s_Ranges[s_Range++].Data);
+        }
+    }
+
+    p_Changed.HasVertices = true;
+
+    return true;
+}
+
+// The game only offsets and scales the positions of a mesh, so we rotate its vertices ourselves.
+void Editor::WriteVertices(ChangedMesh& p_Changed) {
+    const SMatrix& s_Transform = p_Changed.Transform;
+    SMatrix s_NormalTransform = s_Transform;
+    s_NormalTransform.Trans = float4(0.f, 0.f, 0.f, 1.f);
+    s_NormalTransform = s_NormalTransform.Inverse().Transposed();
+
+    const bool s_IsChanged = HasRotationOrScale(s_Transform);
+    std::vector<VertexBufferCopy::Range> s_Ranges;
+
+    for (ChangedPrimitive& s_Changed : p_Changed.Primitives) {
+        const SPrimitiveBufferData& s_BufferData = Globals::PrimitiveBufferData[s_Changed.BufferDataIndex];
+
+        for (const VertexStream& s_Stream : s_Changed.Streams) {
+            const auto* s_Buffer = s_BufferData.m_pVertexBuffers[s_Stream.Slot];
+
+            if (!s_Buffer || s_Buffer->m_nSize != s_Stream.Original.size()) {
+                return;
+            }
+
+            auto& s_Data = s_Ranges.emplace_back(
+                s_Buffer->m_pResource, s_Buffer->m_nOffset, s_Stream.Original
+            ).Data;
+
+            if (!s_IsChanged) {
+                continue;
+            }
+
+            const float4 s_Center = p_Changed.Primitives[0].OriginalBias;
+            const float4 s_NewScale = s_Changed.Scale;
+            const float4 s_Offset = s_Changed.OriginalBias - s_Center;
+
+            for (size_t i = 0; i + s_Stream.Stride <= s_Data.size(); i += s_Stream.Stride) {
+                if (s_Stream.PositionOffset) {
+                    int16_t s_Position[4];
+                    std::memcpy(s_Position, &s_Data[i + *s_Stream.PositionOffset], sizeof(s_Position));
+
+                    const float4 s_Local = float4(
+                        s_Position[0] / 32767.f, s_Position[1] / 32767.f, s_Position[2] / 32767.f, 0.f
+                    ) * s_Changed.OriginalScale + s_Offset;
+                    const float4 s_Moved = s_Transform.WVectorRotate(s_Local);
+
+                    const auto s_Encode = [](const float p_Value) {
+                        return static_cast<int16_t>(std::clamp(std::lround(p_Value * 32767.f), -32767L, 32767L));
+                    };
+
+                    s_Position[0] = s_Encode(s_Moved.x / s_NewScale.x);
+                    s_Position[1] = s_Encode(s_Moved.y / s_NewScale.y);
+                    s_Position[2] = s_Encode(s_Moved.z / s_NewScale.z);
+                    std::memcpy(&s_Data[i + *s_Stream.PositionOffset], s_Position, sizeof(s_Position));
+                }
+
+                if (s_Stream.NormalOffset) {
+                    auto* s_Normal = &s_Data[i + *s_Stream.NormalOffset];
+                    EncodeNormal(s_Normal, s_NormalTransform.WVectorRotate(DecodeNormal(s_Normal)));
+                }
+
+                for (const auto& s_DirectionOffset : { s_Stream.TangentOffset, s_Stream.BinormalOffset }) {
+                    if (s_DirectionOffset) {
+                        auto* s_Direction = &s_Data[i + *s_DirectionOffset];
+                        EncodeNormal(s_Direction, s_Transform.WVectorRotate(DecodeNormal(s_Direction)));
+                    }
+                }
+            }
+        }
+    }
+
+    m_VertexBufferCopy.Write(s_Ranges);
+}
+
+bool Editor::SetBodyPartLocalTransform(const BodyPart& p_BodyPart, const SMatrix& p_Transform) {
+    std::scoped_lock s_Lock(m_ChangedMeshesMutex);
+
+    if (!FindChangedMesh(p_BodyPart.Mesh)) {
+        ChangedMesh s_Changed;
+
+        for (size_t i = 0; i < p_BodyPart.Mesh->m_Primitives.size(); ++i) {
+            const auto* s_Primitive = p_BodyPart.Mesh->m_Primitives[i].m_pObject;
+            const auto& s_BufferData = GetBufferData(p_BodyPart.Mesh, i);
+
+            s_Changed.Primitives.push_back({
+                .Primitive = s_Primitive,
+                .BufferDataIndex = s_Primitive->m_BufferDataIndex,
+                .OriginalScale = s_BufferData.vPositionScale,
+                .OriginalBias = s_BufferData.vPositionBias,
+                .Scale = s_BufferData.vPositionScale,
+            });
+        }
+
+        m_ChangedMeshes[p_BodyPart.Mesh] = std::move(s_Changed);
+    }
+
+    ChangedMesh& s_Changed = m_ChangedMeshes[p_BodyPart.Mesh];
+    const bool s_WasChanged = HasRotationOrScale(s_Changed.Transform);
+    const bool s_IsChanged = HasRotationOrScale(p_Transform);
+
+    if (s_IsChanged && (std::abs(p_Transform.Determinant()) < 1e-9f ||
+        (!s_Changed.HasVertices && !ReadOriginalVertices(s_Changed)))) {
+        return false;
+    }
+
+    s_Changed.Transform = p_Transform;
+
+    // The positions are stored relative to the size of the mesh, so it must be large enough for any rotation.
+    // Whole steps keep it the same during most of a drag.
+    const float s_LargestScale = std::max({
+        p_Transform.XAxis.Length3(), p_Transform.YAxis.Length3(), p_Transform.ZAxis.Length3()
+    });
+    const float s_ScaleStep = std::exp2(std::ceil(std::log2(s_LargestScale) - 1e-4f));
+    const float4 s_Center = s_Changed.Primitives[0].OriginalBias;
+
+    for (ChangedPrimitive& s_Primitive : s_Changed.Primitives) {
+        auto& s_BufferData = Globals::PrimitiveBufferData[s_Primitive.BufferDataIndex];
+        const float4 s_Middle = s_IsChanged ? s_Center : s_Primitive.OriginalBias;
+
+        s_Primitive.Scale = s_Primitive.OriginalScale;
+
+        if (s_IsChanged) {
+            const float s_Radius = (s_Primitive.OriginalScale.Length3() +
+                (s_Primitive.OriginalBias - s_Center).Length3()) * s_ScaleStep;
+
+            s_Primitive.Scale.x = s_Radius;
+            s_Primitive.Scale.y = s_Radius;
+            s_Primitive.Scale.z = s_Radius;
+        }
+
+        s_BufferData.vPositionScale = s_Primitive.Scale;
+        s_BufferData.vPositionBias.x = s_Middle.x + p_Transform.Trans.x;
+        s_BufferData.vPositionBias.y = s_Middle.y + p_Transform.Trans.y;
+        s_BufferData.vPositionBias.z = s_Middle.z + p_Transform.Trans.z;
+    }
+
+    if (s_IsChanged || s_WasChanged) {
+        WriteVertices(s_Changed);
+    }
+
+    return true;
 }
 
 // Meshes can stay loaded when a level restarts, so we put them back.
 void Editor::ResetBodyParts() {
-    for (const auto& [s_Index, s_Moved] : m_MovedPrimitives) {
-        auto& s_BufferData = Globals::PrimitiveBufferData[s_Index];
+    std::scoped_lock s_Lock(m_ChangedMeshesMutex);
 
-        if (s_BufferData.m_Primitive == s_Moved.Primitive) {
-            s_BufferData.vPositionBias = s_Moved.OriginalPosition;
+    for (auto& s_Changed : m_ChangedMeshes | std::views::values) {
+        if (!std::ranges::all_of(s_Changed.Primitives, [](const ChangedPrimitive& p_Primitive) {
+            return Globals::PrimitiveBufferData[p_Primitive.BufferDataIndex].m_Primitive == p_Primitive.Primitive;
+        })) {
+            continue;
+        }
+
+        const bool s_WasChanged = HasRotationOrScale(s_Changed.Transform);
+        s_Changed.Transform = SMatrix();
+
+        for (const ChangedPrimitive& s_Primitive : s_Changed.Primitives) {
+            auto& s_BufferData = Globals::PrimitiveBufferData[s_Primitive.BufferDataIndex];
+            s_BufferData.vPositionScale = s_Primitive.OriginalScale;
+            s_BufferData.vPositionBias = s_Primitive.OriginalBias;
+        }
+
+        if (s_WasChanged) {
+            WriteVertices(s_Changed);
         }
     }
 
-    m_MovedPrimitives.clear();
+    m_ChangedMeshes.clear();
 }
 
 void Editor::SetBodyPartTransformInternal(
@@ -175,9 +475,14 @@ void Editor::SetBodyPartTransformInternal(
     // The outfit can move during an edit and before an undo, so all of these are in its space.
     const ChangeKey s_Key { p_Entity };
     SMatrix s_OldTransform = GetBodyPartLocalTransform(p_BodyPart);
-    float4 s_Position = p_Relative
-        ? p_Transform.Trans
-        : p_BodyPart.Outfit->GetObjectToWorldMatrix().Inverse().WVectorTransform(p_Transform.Trans);
+    SMatrix s_Transform = p_Transform;
+
+    if (!p_Relative) {
+        s_Transform = p_Transform * p_BodyPart.Outfit->GetObjectToWorldMatrix().Inverse();
+        s_Transform.Trans = s_Transform.Trans - GetBodyPartCenter(p_BodyPart);
+    }
+
+    s_Transform.Trans.w = 1.f;
 
     if (p_Mode == ChangeMode::Preview) {
         if (!std::ranges::contains(m_EditStarts, s_Key, &EditStart::Key)) {
@@ -188,11 +493,13 @@ void Editor::SetBodyPartTransformInternal(
         s_OldTransform = s_Start->Transform;
 
         if (p_Mode == ChangeMode::Revert) {
-            s_Position = s_OldTransform.Trans;
+            s_Transform = s_OldTransform;
         }
     }
 
-    SetBodyPartLocalPosition(p_BodyPart, s_Position);
+    if (!SetBodyPartLocalTransform(p_BodyPart, s_Transform)) {
+        Logger::Warn("[Editor] Could not rotate or scale this outfit part.");
+    }
 
     if (p_Mode == ChangeMode::Preview) {
         return;
@@ -210,5 +517,62 @@ void Editor::SetBodyPartTransformInternal(
         });
     }
 
-    m_Server.OnEntityTransformChanged(p_Entity, std::move(p_ClientId));
+    const SMatrix s_NewTransform = GetBodyPartLocalTransform(p_BodyPart);
+
+    // GlacierKit only takes the last of several events, so we send just what changed.
+    if (!IsSameScale(s_OldTransform, s_NewTransform)) {
+        m_Server.OnBodyPartScaled(p_Entity, s_NewTransform.GetScale(), p_ClientId);
+    }
+
+    if (!IsSamePlacement(s_OldTransform, s_NewTransform)) {
+        m_Server.OnEntityTransformChanged(p_Entity, std::move(p_ClientId));
+    }
+}
+
+bool Editor::SetBodyPartProperty(
+    ZEntityRef p_Entity, const uint32_t p_PropertyId, const std::string_view p_JsonValue,
+    const std::optional<std::string>& p_ClientId
+) {
+    const bool s_IsScale = p_PropertyId == Hash::Crc32("m_PrimitiveScale");
+
+    if (!s_IsScale && p_PropertyId != Hash::Crc32("m_mTransform")) {
+        return false;
+    }
+
+    const auto s_BodyPart = GetBodyPart(p_Entity);
+
+    if (!s_BodyPart) {
+        return false;
+    }
+
+    const SMatrix s_OldTransform = GetBodyPartLocalTransform(*s_BodyPart);
+    SMatrix s_Transform;
+    SVector3 s_Scale;
+
+    if (s_IsScale) {
+        if (!HM3_JsonToGameStruct("SVector3", p_JsonValue.data(), p_JsonValue.size(), &s_Scale, sizeof(s_Scale))) {
+            throw std::runtime_error("Unable to convert JSON to game struct.");
+        }
+
+        s_Transform = WithoutScale(s_OldTransform);
+    }
+    else {
+        SMatrix43 s_Value;
+
+        if (!HM3_JsonToGameStruct("SMatrix43", p_JsonValue.data(), p_JsonValue.size(), &s_Value, sizeof(s_Value))) {
+            throw std::runtime_error("Unable to convert JSON to game struct.");
+        }
+
+        s_Scale = s_OldTransform.GetScale();
+        s_Transform = WithoutScale(s_Value);
+    }
+
+    s_Transform.ScaleTransform(s_Scale);
+
+    // GlacierKit sends back every change it receives, which must not end up in the history.
+    if (!IsSameScale(s_OldTransform, s_Transform) || !IsSamePlacement(s_OldTransform, s_Transform)) {
+        SetBodyPartTransformInternal(p_Entity, *s_BodyPart, s_Transform, true, p_ClientId, ChangeMode::Commit);
+    }
+
+    return true;
 }

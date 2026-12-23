@@ -449,6 +449,27 @@ void EditorServer::OnEntityNameChanged(ZEntityRef p_Entity, std::optional<std::s
     PublishEvent(s_Event.str(), p_ByClient);
 }
 
+void EditorServer::OnBodyPartScaled(
+    ZEntityRef p_Entity, const SVector3& p_Scale, std::optional<std::string> p_ByClient
+) {
+    if (!m_Enabled) {
+        return;
+    }
+
+    std::ostringstream s_Event;
+
+    s_Event << "{" << write_json("type") << ":" << write_json("entityPropertyChanged") << ",";
+    s_Event << write_json("entity") << ":";
+    WriteEntityDetails(s_Event, p_Entity);
+    s_Event << "," << write_json("property") << ":" << write_json("m_PrimitiveScale") << ",";
+    s_Event << write_json("value") << ":{" << write_json("type") << ":" << write_json("SVector3") << ",";
+    s_Event << write_json("data") << ":";
+    WriteVector3(s_Event, p_Scale.x, p_Scale.y, p_Scale.z);
+    s_Event << "}}";
+
+    PublishEvent(s_Event.str(), std::move(p_ByClient));
+}
+
 void EditorServer::OnEntityPropertySet(
     ZEntityRef p_Entity, uint32_t p_PropertyId, std::optional<std::string> p_ByClient
 ) {
@@ -888,9 +909,9 @@ void EditorServer::WriteEntityDetails(std::ostream& p_Stream, ZEntityRef p_Entit
     }
     else if (const auto s_BodyPart = Editor::GetBodyPart(p_Entity)) {
         p_Stream << write_json("transform") << ":";
-        WriteTransform(p_Stream, Editor::GetBodyPartWorldTransform(*s_BodyPart));
+        WriteTransform(p_Stream, Plugin()->GetBodyPartWorldTransform(*s_BodyPart));
         p_Stream << "," << write_json("relativeTransform") << ":";
-        WriteTransform(p_Stream, Editor::GetBodyPartLocalTransform(*s_BodyPart));
+        WriteTransform(p_Stream, Plugin()->GetBodyPartLocalTransform(*s_BodyPart));
         p_Stream << ",";
     }
 
@@ -899,6 +920,29 @@ void EditorServer::WriteEntityDetails(std::ostream& p_Stream, ZEntityRef p_Entit
 
     const auto s_EntityType = p_Entity->GetType();
     bool s_FirstProperty = true;
+
+    // Outfit parts don't have these properties, but clients such as GlacierKit use them for the transform and the scale
+    // of any mesh.
+    if (const auto s_BodyPart = Editor::GetBodyPart(p_Entity)) {
+        const SMatrix s_LocalTransform = Plugin()->GetBodyPartLocalTransform(*s_BodyPart);
+        const SMatrix43 s_Transform = Editor::WithoutScale(s_LocalTransform).ToMatrix43();
+        const SVector3 s_Scale = s_LocalTransform.GetScale();
+
+        p_Stream << write_json("m_mTransform") << ":{" << write_json("type") << ":" << write_json("SMatrix43") << ","
+            << write_json("data") << ":{" << write_json("XAxis") << ":";
+        WriteVector3(p_Stream, s_Transform.XAxis.x, s_Transform.XAxis.y, s_Transform.XAxis.z);
+        p_Stream << "," << write_json("YAxis") << ":";
+        WriteVector3(p_Stream, s_Transform.YAxis.x, s_Transform.YAxis.y, s_Transform.YAxis.z);
+        p_Stream << "," << write_json("ZAxis") << ":";
+        WriteVector3(p_Stream, s_Transform.ZAxis.x, s_Transform.ZAxis.y, s_Transform.ZAxis.z);
+        p_Stream << "," << write_json("Trans") << ":";
+        WriteVector3(p_Stream, s_Transform.Trans.x, s_Transform.Trans.y, s_Transform.Trans.z);
+        p_Stream << "}}," << write_json("m_PrimitiveScale") << ":{" << write_json("type") << ":"
+            << write_json("SVector3") << "," << write_json("data") << ":";
+        WriteVector3(p_Stream, s_Scale.x, s_Scale.y, s_Scale.z);
+        p_Stream << "}";
+        s_FirstProperty = false;
+    }
 
     if (s_EntityType && s_EntityType->m_pPropertyData) {
         for (uint32_t i = 0; i < s_EntityType->m_pPropertyData->size(); ++i) {

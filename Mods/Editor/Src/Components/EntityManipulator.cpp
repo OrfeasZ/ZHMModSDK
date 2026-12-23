@@ -137,12 +137,8 @@ void Editor::DrawEntityManipulator(bool p_HasFocus) {
                 const auto* s_Viewport = ImGui::GetMainViewport();
                 ImGuizmo::SetRect(s_Viewport->Pos.x, s_Viewport->Pos.y, s_Viewport->Size.x, s_Viewport->Size.y);
 
-                // Parts of an outfit can only be moved.
-                if (s_BodyPart && m_GizmoMode != ImGuizmo::TRANSLATE) {
-                    return;
-                }
-
-                const bool s_IsScale = m_GizmoMode == ImGuizmo::SCALE;
+                // The parts of an outfit are scaled by their transform.
+                const bool s_IsScale = m_GizmoMode == ImGuizmo::SCALE && !s_BodyPart;
 
                 if (s_IsScale && !s_SelectedEntity.QueryInterface<ZGeomEntity>()) {
                     return;
