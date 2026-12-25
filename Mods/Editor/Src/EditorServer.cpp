@@ -244,6 +244,11 @@ void EditorServer::OnMessage(WebSocket* p_Socket, std::string_view p_Message) no
             SendCameraEntity(s_ClientId, s_MessageId);
         });
     }
+    else if (s_Type == "getSelectedEntity") {
+        QueueRequest(s_ClientId, s_MessageId, [this, s_ClientId, s_MessageId] {
+            SendSelectedEntity(s_ClientId, s_MessageId);
+        });
+    }
     else if (s_Type == "rebuildEntityTree") {
         QueueRequest(s_ClientId, s_MessageId, [] {
             Plugin()->RebuildEntityTree();
@@ -364,6 +369,37 @@ void EditorServer::SendCameraEntity(const std::string& p_ClientId, std::optional
     s_Event << write_json("type") << ":" << write_json("cameraEntity") << ",";
     s_Event << write_json("entity") << ":";
     WriteEntityDetails(s_Event, s_Ref);
+    s_Event << "}";
+
+    SendToClient(p_ClientId, s_Event.str());
+}
+
+void EditorServer::SendSelectedEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId) {
+    if (!m_Enabled) {
+        Logger::Info("[Editor] EditorServer disabled. Skipping SendSelectedEntity.");
+        return;
+    }
+
+    const auto s_SelectedEntity = Plugin()->GetSelectedEntity();
+
+    std::ostringstream s_Event;
+
+    s_Event << "{";
+
+    if (p_MessageId) {
+        s_Event << write_json("msgId") << ":" << write_json(*p_MessageId) << ",";
+    }
+
+    s_Event << write_json("type") << ":" << write_json("selectedEntity") << ",";
+    s_Event << write_json("entity") << ":";
+
+    if (s_SelectedEntity && !Plugin()->IsSpecialEntityTreeNode(s_SelectedEntity)) {
+        WriteEntityDetails(s_Event, s_SelectedEntity);
+    }
+    else {
+        s_Event << "null";
+    }
+
     s_Event << "}";
 
     SendToClient(p_ClientId, s_Event.str());

@@ -54,6 +54,7 @@ private:
     static void SendWelcome(WebSocket* p_Socket);
     void SendHitmanEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId);
     void SendCameraEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId);
+    void SendSelectedEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId);
     void SendError(const std::string& p_ClientId, std::string p_Message, std::optional<int64_t> p_MessageId);
     void SendEntityList(
         const std::string& p_ClientId, std::shared_ptr<EntityTreeNode> p_Tree, std::optional<int64_t> p_MessageId
