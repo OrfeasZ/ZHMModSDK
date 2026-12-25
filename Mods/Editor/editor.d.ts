@@ -243,6 +243,13 @@ declare namespace EditorRequests {
         msgId?: number;
     }
 
+    interface GetSelectedEntity {
+        type: 'getSelectedEntity';
+
+        // A message id to include in the response in order to match it to the request.
+        msgId?: number;
+    }
+
     interface RebuildEntityTree {
         type: 'rebuildEntityTree';
     }
@@ -263,6 +270,7 @@ type EditorRequest =
     | EditorRequests.GetEntityDetails
     | EditorRequests.GetHitmanEntity
     | EditorRequests.GetCameraEntity
+    | EditorRequests.GetSelectedEntity
     | EditorRequests.RebuildEntityTree;
 
 // Events from the editor to a third party program.
@@ -393,6 +401,16 @@ declare namespace EditorEvents {
         msgId?: number;
     }
 
+    interface SelectedEntityResponse {
+        type: 'selectedEntity';
+
+        // The details of the selected entity, or `null` if nothing is selected.
+        entity: EntityDetails | null;
+
+        // The message id of the request, if any.
+        msgId?: number;
+    }
+
     interface EntityTreeRebuilt {
         type: 'entityTreeRebuilt';
     }
@@ -414,4 +432,5 @@ type EditorEvent =
     | EditorEvents.EntityDetailsResponse
     | EditorEvents.HitmanEntityResponse
     | EditorEvents.CameraEntityResponse
+    | EditorEvents.SelectedEntityResponse
     | EditorEvents.EntityTreeRebuilt;

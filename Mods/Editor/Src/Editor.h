@@ -77,6 +77,7 @@ public:
     void SignalEntityPin(EntitySelector p_Selector, uint32_t p_PinId, bool p_Output);
     void LockEntityTree() { m_CachedEntityTreeMutex.lock_shared(); }
     std::shared_ptr<EntityTreeNode> GetEntityTree() { return m_CachedEntityTree; }
+    ZEntityRef GetSelectedEntity() const { return m_SelectedEntity; }
     bool IsSpecialEntityTreeNode(ZEntityRef p_Entity) const;
     void UnlockEntityTree() { m_CachedEntityTreeMutex.unlock_shared(); }
     std::string GetEntityName(ZEntityRef p_Entity, bool p_WithID = true);
