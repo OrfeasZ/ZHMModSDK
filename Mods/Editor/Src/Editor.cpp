@@ -838,6 +838,7 @@ void Editor::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
 
     UpdateAssetSpawns();
     UpdatePhysicsFreezes(p_UpdateEvent.m_GameTimeDelta.ToSeconds());
+    UpdatePendingRoomBehaviours();
     m_EntityTreeDeleter.Update();
 
     UpdateEntitiesToDestroy();
@@ -1484,6 +1485,7 @@ DEFINE_PLUGIN_DETOUR(Editor, void, OnClearScene, ZEntitySceneContext* th, bool p
         std::scoped_lock s_Lock(m_ChangeQueueMutex);
         m_ChangeQueue.clear();
         m_EditStarts.clear();
+        m_SpawnedEntityReferences.clear();
         m_UndoHistory.clear();
         m_RedoHistory.clear();
     }
@@ -1533,6 +1535,9 @@ DEFINE_PLUGIN_DETOUR(Editor, void, OnClearScene, ZEntitySceneContext* th, bool p
     {
         std::scoped_lock s_Lock(m_CachedEntityTreeMutex);
         s_SpawnedEntitiesToDestroy.swap(m_SpawnedEntities);
+
+        std::unique_lock s_OwnersLock(m_SpawnedEntityOwnersMutex);
+        m_SpawnedEntityOwners.clear();
     }
 
     for (const auto& s_SpawnedEntity : s_SpawnedEntitiesToDestroy | std::views::values) {

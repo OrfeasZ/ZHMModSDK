@@ -79,6 +79,27 @@ ws.on("message", (message) => {
             });
 
             /*sendMessage({
+                type: "createSubEntities",
+                entities: [
+                    {
+                        id: "0069420000000001",
+                        tblu: "005474211f99b411",
+                        parent: { id: "6a561b6be27290db", source: "game", tblu: "0093BA77DCA54AD5" },
+                        name: "Custom sub-entity",
+                        factory: "00644fe9eb9feff5",
+                        blueprint: "005474211f99b411",
+                        properties: {
+                            m_eRoomBehaviour: { type: "ZSpatialEntity.ERoomBehaviour", data: "ROOM_DYNAMIC" },
+                            m_eidParent: {
+                                type: "SEntityTemplateReference",
+                                data: { id: "6a561b6be27290db", source: "game", tblu: "0093BA77DCA54AD5" },
+                            },
+                        },
+                    },
+                ],
+            });*/
+
+            /*sendMessage({
                 type: "selectEntity",
                 entity: {
                     id: "6a561b6be27290db",
