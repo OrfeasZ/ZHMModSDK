@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
+#include <vector>
 
 #include "EntityTreeNode.h"
 
@@ -19,6 +20,15 @@ struct EntitySelector {
     uint64_t EntityId;
     std::optional<ZRuntimeResourceID> TbluHash;
     std::optional<std::string> PrimHash;
+};
+
+// A vertex of a mesh that is somewhere else than in the game's files, in the space of the mesh.
+struct MeshVertex {
+    uint32_t Index = 0;
+    float4 Position;
+    float4 Normal;
+    float4 Tangent;
+    float4 Binormal;
 };
 
 class EditorServer {
@@ -37,6 +47,7 @@ public:
     void OnEntityTransformChanged(ZEntityRef p_Entity, std::optional<std::string> p_ByClient);
     void OnEntityNameChanged(ZEntityRef p_Entity, std::optional<std::string> p_ByClient);
     void OnEntityPropertySet(ZEntityRef p_Entity, uint32_t p_PropertyId, std::optional<std::string> p_ByClient);
+    void OnBodyPartScaled(ZEntityRef p_Entity, const SVector3& p_Scale, std::optional<std::string> p_ByClient);
     void OnEntitySpawned(ZEntityRef p_Entity, std::optional<std::string> p_ByClient);
     void OnEntityDestroying(uint64_t p_EntityId, std::optional<std::string> p_ByClient);
     void OnSceneLoading(const std::string& p_Scene, const std::vector<std::string>& p_Bricks);
@@ -54,12 +65,14 @@ private:
     static void SendWelcome(WebSocket* p_Socket);
     void SendHitmanEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId);
     void SendCameraEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId);
+    void SendSelectedEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId);
     void SendError(const std::string& p_ClientId, std::string p_Message, std::optional<int64_t> p_MessageId);
     void SendEntityList(
         const std::string& p_ClientId, std::shared_ptr<EntityTreeNode> p_Tree, std::optional<int64_t> p_MessageId
     );
     void SendEntityDetails(const std::string& p_ClientId, ZEntityRef p_Entity, std::optional<int64_t> p_MessageId);
     static void WriteEntityDetails(std::ostream& p_Stream, ZEntityRef p_Entity);
+    static void WriteSelectedEntity(std::ostream& p_Stream, ZEntityRef p_Entity);
     static void WriteVector3(std::ostream& p_Stream, double p_X, double p_Y, double p_Z);
     static void WriteRotation(std::ostream& p_Stream, double p_Yaw, double p_Pitch, double p_Roll);
     static void WriteQuat(std::ostream& p_Stream, double p_x, double p_y, double p_z, double p_w);
@@ -73,6 +86,7 @@ public:
     static SVector3 ReadVector3(simdjson::ondemand::value p_Vector);
     static EulerAngles ReadRotation(simdjson::ondemand::value p_Rotation);
     static SMatrix ReadTransform(simdjson::ondemand::value p_Transform);
+    static std::vector<MeshVertex> ReadMeshVertices(simdjson::ondemand::value p_Vertices);
     static ZRuntimeResourceID ReadResourceId(simdjson::ondemand::value p_ResourceId);
     static uint64_t ReadEntityId(simdjson::ondemand::value p_EntityId);
 

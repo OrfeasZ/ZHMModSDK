@@ -149,6 +149,15 @@ void EditorServer::OnMessage(WebSocket* p_Socket, std::string_view p_Message) no
             Plugin()->SetEntityTransform(s_Selector, s_Transform, s_Relative, s_ClientId);
         });
     }
+    else if (s_Type == "setOutfitPartVertices") {
+        const auto s_Selector = ReadEntitySelector(s_JsonMsg["entity"]);
+        const auto s_Primitive = static_cast<uint32_t>(uint64_t(s_JsonMsg["primitive"]));
+        auto s_Vertices = ReadMeshVertices(s_JsonMsg["vertices"]);
+
+        QueueRequest(s_ClientId, s_MessageId, [s_Selector, s_Primitive, s_Vertices = std::move(s_Vertices)] {
+            Plugin()->SetBodyPartVertices(s_Selector, s_Primitive, s_Vertices);
+        });
+    }
     else if (s_Type == "spawnQnEntity") {
         auto s_QnJson = std::string(std::string_view(s_JsonMsg["qnJson"]));
         const auto s_EntityId = ReadEntityId(s_JsonMsg["entityId"]);
@@ -242,6 +251,11 @@ void EditorServer::OnMessage(WebSocket* p_Socket, std::string_view p_Message) no
     else if (s_Type == "getCameraEntity") {
         QueueRequest(s_ClientId, s_MessageId, [this, s_ClientId, s_MessageId] {
             SendCameraEntity(s_ClientId, s_MessageId);
+        });
+    }
+    else if (s_Type == "getSelectedEntity") {
+        QueueRequest(s_ClientId, s_MessageId, [this, s_ClientId, s_MessageId] {
+            SendSelectedEntity(s_ClientId, s_MessageId);
         });
     }
     else if (s_Type == "rebuildEntityTree") {
@@ -369,6 +383,40 @@ void EditorServer::SendCameraEntity(const std::string& p_ClientId, std::optional
     SendToClient(p_ClientId, s_Event.str());
 }
 
+void EditorServer::SendSelectedEntity(const std::string& p_ClientId, std::optional<int64_t> p_MessageId) {
+    if (!m_Enabled) {
+        Logger::Info("[Editor] EditorServer disabled. Skipping SendSelectedEntity.");
+        return;
+    }
+
+    std::ostringstream s_Event;
+
+    s_Event << "{";
+
+    if (p_MessageId) {
+        s_Event << write_json("msgId") << ":" << write_json(*p_MessageId) << ",";
+    }
+
+    // The tree has nodes that are no entities, such as the one that holds the spawned ones.
+    const auto s_Entity = Plugin()->GetSelectedEntity();
+    WriteSelectedEntity(s_Event, Plugin()->IsSpecialEntityTreeNode(s_Entity) ? ZEntityRef() : s_Entity);
+
+    s_Event << "}";
+
+    SendToClient(p_ClientId, s_Event.str());
+}
+
+void EditorServer::WriteSelectedEntity(std::ostream& p_Stream, ZEntityRef p_Entity) {
+    if (!p_Entity) {
+        p_Stream << write_json("type") << ":" << write_json("entityDeselected");
+    }
+    else {
+        p_Stream << write_json("type") << ":" << write_json("entitySelected") << ",";
+        p_Stream << write_json("entity") << ":";
+        WriteEntityDetails(p_Stream, p_Entity);
+    }
+}
+
 void EditorServer::SendError(
     const std::string& p_ClientId, std::string p_Message, std::optional<int64_t> p_MessageId
 ) {
@@ -396,16 +444,7 @@ void EditorServer::OnEntitySelected(ZEntityRef p_Entity, std::optional<std::stri
     std::ostringstream s_Event;
 
     s_Event << "{";
-
-    if (!p_Entity) {
-        s_Event << write_json("type") << ":" << write_json("entityDeselected");
-    }
-    else {
-        s_Event << write_json("type") << ":" << write_json("entitySelected") << ",";
-        s_Event << write_json("entity") << ":";
-        WriteEntityDetails(s_Event, p_Entity);
-    }
-
+    WriteSelectedEntity(s_Event, p_Entity);
     s_Event << "}";
 
     PublishEvent(s_Event.str(), p_ByClient);
@@ -447,6 +486,27 @@ void EditorServer::OnEntityNameChanged(ZEntityRef p_Entity, std::optional<std::s
     s_Event << "}";
 
     PublishEvent(s_Event.str(), p_ByClient);
+}
+
+void EditorServer::OnBodyPartScaled(
+    ZEntityRef p_Entity, const SVector3& p_Scale, std::optional<std::string> p_ByClient
+) {
+    if (!m_Enabled) {
+        return;
+    }
+
+    std::ostringstream s_Event;
+
+    s_Event << "{" << write_json("type") << ":" << write_json("entityPropertyChanged") << ",";
+    s_Event << write_json("entity") << ":";
+    WriteEntityDetails(s_Event, p_Entity);
+    s_Event << "," << write_json("property") << ":" << write_json("m_PrimitiveScale") << ",";
+    s_Event << write_json("value") << ":{" << write_json("type") << ":" << write_json("SVector3") << ",";
+    s_Event << write_json("data") << ":";
+    WriteVector3(s_Event, p_Scale.x, p_Scale.y, p_Scale.z);
+    s_Event << "}}";
+
+    PublishEvent(s_Event.str(), std::move(p_ByClient));
 }
 
 void EditorServer::OnEntityPropertySet(
@@ -875,16 +935,24 @@ void EditorServer::WriteEntityDetails(std::ostream& p_Stream, ZEntityRef p_Entit
         }
 
         if (!s_DoesntHaveParent) {
-            const auto s_ParentTransInv = s_ParentTrans.Inverse();
-
-            auto s_LocalTrans = s_ParentTransInv * s_Trans;
-            s_LocalTrans.Trans = s_Trans.Trans - s_ParentTrans.Trans;
-            s_LocalTrans.Trans.w = 1.f;
-
             p_Stream << write_json("relativeTransform") << ":";
-            WriteTransform(p_Stream, s_LocalTrans);
+            WriteTransform(p_Stream, s_Trans * s_ParentTrans.Inverse());
             p_Stream << ",";
         }
+    }
+    else if (const auto s_BodyPart = Editor::GetBodyPart(p_Entity)) {
+        p_Stream << write_json("transform") << ":";
+        WriteTransform(p_Stream, Plugin()->GetBodyPartWorldTransform(*s_BodyPart));
+        p_Stream << "," << write_json("relativeTransform") << ":";
+        WriteTransform(p_Stream, Plugin()->GetBodyPartLocalTransform(*s_BodyPart));
+        p_Stream << ",";
+
+        const float4 s_Center = Plugin()->GetBodyPartCenter(*s_BodyPart);
+
+        p_Stream << write_json("outfitPart") << ":{" << write_json("mesh") << ":"
+            << write_json(std::format("{:016X}", s_BodyPart->MeshId.GetID())) << "," << write_json("center") << ":";
+        WriteVector3(p_Stream, s_Center.x, s_Center.y, s_Center.z);
+        p_Stream << "},";
     }
 
     // Write properties.
@@ -892,6 +960,29 @@ void EditorServer::WriteEntityDetails(std::ostream& p_Stream, ZEntityRef p_Entit
 
     const auto s_EntityType = p_Entity->GetType();
     bool s_FirstProperty = true;
+
+    // Outfit parts don't have these properties, but clients such as GlacierKit use them for the transform and the scale
+    // of any mesh.
+    if (const auto s_BodyPart = Editor::GetBodyPart(p_Entity)) {
+        const SMatrix s_LocalTransform = Plugin()->GetBodyPartLocalTransform(*s_BodyPart);
+        const SMatrix43 s_Transform = Editor::WithoutScale(s_LocalTransform).ToMatrix43();
+        const SVector3 s_Scale = s_LocalTransform.GetScale();
+
+        p_Stream << write_json("m_mTransform") << ":{" << write_json("type") << ":" << write_json("SMatrix43") << ","
+            << write_json("data") << ":{" << write_json("XAxis") << ":";
+        WriteVector3(p_Stream, s_Transform.XAxis.x, s_Transform.XAxis.y, s_Transform.XAxis.z);
+        p_Stream << "," << write_json("YAxis") << ":";
+        WriteVector3(p_Stream, s_Transform.YAxis.x, s_Transform.YAxis.y, s_Transform.YAxis.z);
+        p_Stream << "," << write_json("ZAxis") << ":";
+        WriteVector3(p_Stream, s_Transform.ZAxis.x, s_Transform.ZAxis.y, s_Transform.ZAxis.z);
+        p_Stream << "," << write_json("Trans") << ":";
+        WriteVector3(p_Stream, s_Transform.Trans.x, s_Transform.Trans.y, s_Transform.Trans.z);
+        p_Stream << "}}," << write_json("m_PrimitiveScale") << ":{" << write_json("type") << ":"
+            << write_json("SVector3") << "," << write_json("data") << ":";
+        WriteVector3(p_Stream, s_Scale.x, s_Scale.y, s_Scale.z);
+        p_Stream << "}";
+        s_FirstProperty = false;
+    }
 
     if (s_EntityType && s_EntityType->m_pPropertyData) {
         for (uint32_t i = 0; i < s_EntityType->m_pPropertyData->size(); ++i) {
@@ -1206,6 +1297,42 @@ SMatrix EditorServer::ReadTransform(simdjson::ondemand::value p_Transform) {
     );
 
     return { s_Matrix };
+}
+
+std::vector<MeshVertex> EditorServer::ReadMeshVertices(simdjson::ondemand::value p_Vertices) {
+    std::vector<MeshVertex> s_Vertices;
+
+    for (simdjson::ondemand::value s_JsonVertex : p_Vertices) {
+        float s_Values[13];
+        size_t s_Count = 0;
+
+        for (const double s_Value : s_JsonVertex.get_array()) {
+            if (s_Count == std::size(s_Values) || !std::isfinite(s_Value)) {
+                throw std::runtime_error("A vertex must have an index and 12 numbers.");
+            }
+
+            // Only the index needs more than the precision of a float, and only in meshes of over 16 million vertices.
+            s_Values[s_Count++] = static_cast<float>(s_Value);
+        }
+
+        if (s_Count != std::size(s_Values) || s_Values[0] < 0.f) {
+            throw std::runtime_error("A vertex must have an index and 12 numbers.");
+        }
+
+        const auto s_ReadVector = [&](const size_t p_Index) {
+            return float4(s_Values[p_Index], s_Values[p_Index + 1], s_Values[p_Index + 2], 0.f);
+        };
+
+        s_Vertices.push_back({
+            .Index = static_cast<uint32_t>(s_Values[0]),
+            .Position = s_ReadVector(1),
+            .Normal = s_ReadVector(4),
+            .Tangent = s_ReadVector(7),
+            .Binormal = s_ReadVector(10),
+        });
+    }
+
+    return s_Vertices;
 }
 
 ZRuntimeResourceID EditorServer::ReadResourceId(simdjson::ondemand::value p_ResourceId) {

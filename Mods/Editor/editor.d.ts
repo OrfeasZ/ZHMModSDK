@@ -87,10 +87,22 @@ type EntityBaseDetails = GameEntityBaseDetails | EditorEntityBaseDetails;
 type UnknownPropertyName = `~${HexInt32}`;
 type PropertyName = string | UnknownPropertyName;
 
+interface OutfitPart {
+    // The resource id / hash of the part's mesh (PRIM).
+    mesh: ResourceId;
+
+    // The middle of the mesh as it is in the game's files, in the space of the outfit.
+    center: Vec3;
+}
+
 interface EntityData extends EntityBaseData {
     parent?: EntitySelector;
     transform?: Transform;
     relativeTransform?: Transform;
+    // Set for the parts of an outfit, such as a jacket, whose mesh the outfit draws on its bones. Such a part has no
+    // transform of its own: its `relativeTransform` is the change to its mesh, in the space of the outfit and around
+    // `center`. It is only a preview, which the game's files can't hold.
+    outfitPart?: OutfitPart;
     properties: Record<PropertyName, PropertyValue>;
     interfaces: string[];
 }
@@ -129,6 +141,22 @@ declare namespace EditorRequests {
 
         // `true` to set the transform relative to the parent, `false` to set it in world space.
         relative: boolean;
+    }
+
+    // Changes the shape of an outfit part, by replacing vertices of its mesh. Only the running game changes, not its
+    // files. The mesh keeps its number of vertices, and its triangles.
+    interface SetOutfitPartVertices {
+        type: 'setOutfitPartVertices';
+
+        // The outfit part, whose details have `outfitPart`.
+        entity: EntitySelector;
+
+        // Which mesh of the PRIM file, counting from 0.
+        primitive: number;
+
+        // Every vertex that is not as in the game's files: its index, and the X, Y and Z of its position, normal, tangent
+        // and bitangent, in the space of the PRIM file. Vertices left out go back to what the game's files have.
+        vertices: number[][];
     }
 
     interface SpawnEntity {
@@ -243,6 +271,15 @@ declare namespace EditorRequests {
         msgId?: number;
     }
 
+    // Request the entity that is selected in the editor, for a program that connects after it was selected.
+    // The response is an `entitySelected` or `entityDeselected` event.
+    interface GetSelectedEntity {
+        type: 'getSelectedEntity';
+
+        // A message id to include in the response in order to match it to the request.
+        msgId?: number;
+    }
+
     interface RebuildEntityTree {
         type: 'rebuildEntityTree';
     }
@@ -252,6 +289,7 @@ type EditorRequest =
     EditorRequests.Hello
     | EditorRequests.SelectEntity
     | EditorRequests.SetEntityTransform
+    | EditorRequests.SetOutfitPartVertices
     | EditorRequests.SpawnEntity
     | EditorRequests.SpawnQnEntity
     | EditorRequests.CreateEntityResources
@@ -263,6 +301,7 @@ type EditorRequest =
     | EditorRequests.GetEntityDetails
     | EditorRequests.GetHitmanEntity
     | EditorRequests.GetCameraEntity
+    | EditorRequests.GetSelectedEntity
     | EditorRequests.RebuildEntityTree;
 
 // Events from the editor to a third party program.

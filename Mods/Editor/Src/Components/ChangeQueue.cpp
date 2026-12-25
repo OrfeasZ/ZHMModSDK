@@ -162,6 +162,12 @@ void Editor::SetEntityTransformInternal(
     auto* s_SpatialEntity = p_Entity.QueryInterface<ZSpatialEntity>();
 
     if (!s_SpatialEntity) {
+        if (const auto s_BodyPart = GetBodyPart(p_Entity)) {
+            SetBodyPartTransformInternal(
+                p_Entity, *s_BodyPart, p_Transform, p_Relative, std::move(p_ClientId), p_Mode
+            );
+        }
+
         return;
     }
 
@@ -195,11 +201,7 @@ void Editor::SetEntityTransformInternal(
         }
 
         // Calculate world transform based on the provided relative transform.
-        auto s_WorldTrans = p_Transform * s_ParentTrans;
-        s_WorldTrans.Trans = s_ParentTrans.Trans + p_Transform.Trans;
-        s_WorldTrans.Trans.w = 1.f;
-
-        s_SpatialEntity->SetObjectToWorldMatrixFromEditor(s_WorldTrans);
+        s_SpatialEntity->SetObjectToWorldMatrixFromEditor(p_Transform * s_ParentTrans);
     }
 
     if (p_Mode == ChangeMode::Preview) {
