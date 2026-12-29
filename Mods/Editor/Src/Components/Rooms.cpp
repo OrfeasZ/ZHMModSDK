@@ -5,7 +5,7 @@
 #include "Util/StringUtils.h"
 
 void Editor::DrawRoomsWindow(const bool p_HasFocus) {
-    if (!p_HasFocus || !m_ShowRoomsWindow) {
+    if (!m_ShowRoomsWindow) {
         return;
     }
 
