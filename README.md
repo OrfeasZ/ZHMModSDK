@@ -144,6 +144,14 @@ use_game_cursor = false
 
 Set `use_game_cursor` to `true` to use the game's cursor again.
 
+## Launch parameters
+
+The SDK removes restrictions on passed launch params, so you can pass any number of `-ao <option> <value>` and `ConsoleCmd <command> <value>` launch parameters. For example:
+
+```
+-ao FORCE_OFFLINE_MODE true -ao BootDontWaitForInput true -ao AutoStartContractId 00000000-0000-0000-0000-000000000600
+```
+
 ## Game Logging
 
 **Options**

@@ -28,6 +28,7 @@
 #include "UI/MainMenu.h"
 #include "UI/ModSelector.h"
 
+#include "Glacier/ZComponent.h"
 #include "Glacier/ZModule.h"
 #include "Glacier/ZScene.h"
 #include "Glacier/ZGameUIManager.h"
@@ -939,6 +940,8 @@ bool ModSDK::Startup() {
 
     PatchResourcePackageLimit();
 
+    UnlockLaunchParams();
+
     // Setup custom multiplayer code.
     //Multiplayer::Lobby::Setup();
 
@@ -956,6 +959,39 @@ bool ModSDK::Startup() {
     Events::OnConsoleCommand->AddListener(this, &OnConsoleCommand);
 
     return true;
+}
+
+void ModSDK::UnlockLaunchParams() {
+    // These jumps skip the allowlist lookup and land on the code that applies an allowed parameter.
+    uint8_t s_ApplyApplicationOption[] = { 0xEB, 0x66, 0x90, 0x90, 0x90, 0x90 };
+    uint8_t s_ApplyConsoleCommand[] = { 0xEB, 0x72, 0x90, 0x90, 0x90, 0x90 };
+
+    if (!PatchCode(
+        "\x48\x89\x5C\x24\x08\x48\x89\x6C\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xEC\x30\x49\x8B\xF0\x48\x8B\xEA"
+        "\x48\x8B\xF9\xE8\x00\x00\x00\x00\x48\x8D\x54\x24\x20\x48\x8B\xCD\xE8\x00\x00\x00\x00\x4C\x8B\x1D\x00\x00"
+        "\x00\x00\x48\x8B\x5C\x24\x28\x4D\x8B\x4B\x18\x4D\x85\xC9\x0F\x84\xA1\x00\x00\x00",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx????xxxxxxxxx????xxx????xxxxxxxxxxxxxxxxxx",
+        s_ApplyApplicationOption,
+        sizeof(s_ApplyApplicationOption),
+        0x42
+    )) {
+        Logger::Warn("Could not patch the launch option allowlist. Only the game's allowed -ao options will work.");
+    }
+
+    if (!PatchCode(
+        "\x48\x89\x5C\x24\x08\x48\x89\x74\x24\x10\x48\x89\x7C\x24\x18\x4C\x89\x74\x24\x20\x55\x48\x8D\x6C\x24\xA9"
+        "\x48\x81\xEC\xE0\x00\x00\x00\x4D\x8B\xF0\x48\x8B\xF2\x48\x8B\xF9\xE8\x00\x00\x00\x00\x48\x8D\x55\xC7\x48"
+        "\x8B\xCE\xE8\x00\x00\x00\x00\x4C\x8B\x1D\x00\x00\x00\x00\x48\x8B\x5D\xCF\x4D\x8B\x4B\x18\x4D\x85\xC9\x0F"
+        "\x84\x17\x02\x00\x00",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx????xxxxxxxx????xxx????xxxxxxxxxxxxxxxxx",
+        s_ApplyConsoleCommand,
+        sizeof(s_ApplyConsoleCommand),
+        0x4D
+    )) {
+        Logger::Warn(
+            "Could not patch the launch console command allowlist. Only the game's allowed ConsoleCmd parameters will work."
+        );
+    }
 }
 
 // Pass the exception information to the engine so it can generate its own crash metrics.
@@ -2847,6 +2883,16 @@ DEFINE_DETOUR_WITH_CONTEXT(
             p_Parameters.m_SceneResource = m_AutoLoadScene;
         }
     }
+
+    const auto s_ScenePath = Util::StringUtils::ToLowerCase(p_Parameters.m_SceneResource.c_str());
+    const auto s_Application = (*Globals::ComponentManager)->m_pApplication;
+
+    // Otherwise the hub starts the contract again every time the player exits to the menu.
+    if (!s_ScenePath.starts_with("assembly:/_pro/scenes/frontend/") &&
+        s_Application->GetOption("AutoStartContractId").size() > 0) {
+        s_Application->SetOption("AutoStartContractId", "");
+    }
+
     return { HookAction::Continue() };
 }
 
