@@ -1,13 +1,7 @@
 #include "DebugMod.h"
 #include "Hooks.h"
-#include "Logging.h"
 
-#include <winhttp.h>
-#include <numbers>
-#include <filesystem>
 #include <algorithm>
-
-#include <imgui_internal.h>
 
 #include <IconsMaterialDesign.h>
 
@@ -15,13 +9,13 @@
 #include <Glacier/ZActor.h>
 #include <Glacier/ZSpatialEntity.h>
 #include <Glacier/ZGameLoopManager.h>
-#include <Glacier/ZKnowledge.h>
 #include <Glacier/ZPathfinder.h>
 #include <Glacier/ZCameraEntity.h>
 #include <Glacier/ZColor.h>
 #include <Glacier/ZGrid.h>
 #include <Glacier/ZBehavior.h>
 #include <Glacier/ZAISoundSensor.h>
+#include <Glacier/ZVoxelSpace.h>
 
 #include <Functions.h>
 #include <Globals.h>
@@ -118,6 +112,46 @@ void DebugMod::DrawOptions(const bool p_HasFocus) {
             ImGui::Checkbox("Draw planner connectivity", &m_DrawDrawPlannerConnectivity);
             ImGui::Checkbox("Draw area penalty multipliers", &m_DrawAreaPenaltyMults);
         }
+
+        if (ImGui::CollapsingHeader("Voxel navigation", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("Draw voxel spaces", &m_DrawVoxelSpaces);
+
+            auto& s_Options = m_VoxelSpaceDrawOptions;
+
+            ImGui::BeginDisabled(!m_DrawVoxelSpaces);
+
+            ImGui::Checkbox("Show volume bounds", &s_Options.m_DrawVolume);
+            ImGui::Checkbox("Draw filled leaves", &s_Options.m_DrawFilledLeaves);
+            ImGui::Checkbox("Draw leaf outlines", &s_Options.m_DrawLeafOutlines);
+
+            ImGui::BeginDisabled(!s_Options.m_DrawFilledLeaves && !s_Options.m_DrawLeafOutlines);
+            ImGui::Checkbox("Color by clearance", &s_Options.m_ColorByClearance);
+
+            int s_MinCellSizePow2 = s_Options.m_MinCellSizePow2;
+            int s_MaxCellSizePow2 = s_Options.m_MaxCellSizePow2;
+
+            if (ImGui::SliderInt("Min cell size exponent", &s_MinCellSizePow2, 0, 31)) {
+                s_MaxCellSizePow2 = std::max(s_MaxCellSizePow2, s_MinCellSizePow2);
+            }
+
+            if (ImGui::SliderInt("Max cell size exponent", &s_MaxCellSizePow2, 0, 31)) {
+                s_MinCellSizePow2 = std::min(s_MinCellSizePow2, s_MaxCellSizePow2);
+            }
+
+            s_Options.m_MinCellSizePow2 = static_cast<uint8>(s_MinCellSizePow2);
+            s_Options.m_MaxCellSizePow2 = static_cast<uint8>(s_MaxCellSizePow2);
+            ImGui::EndDisabled();
+
+            ImGui::BeginDisabled(!s_Options.m_DrawFilledLeaves);
+            ImGui::SliderFloat("Fill opacity", &s_Options.m_LeafFillAlpha, 0.f, 1.f, "%.2f");
+            ImGui::EndDisabled();
+
+            ImGui::BeginDisabled(!s_Options.m_DrawLeafOutlines);
+            ImGui::SliderFloat("Outline opacity", &s_Options.m_LeafOutlineAlpha, 0.f, 1.f, "%.2f");
+            ImGui::EndDisabled();
+
+            ImGui::EndDisabled();
+        }
     }
 
     ImGui::PopFont();
@@ -165,6 +199,212 @@ void DebugMod::OnDraw3D(IRenderer* p_Renderer) {
     }
 }
 
+namespace {
+    SVector4 GetClearanceColor(uint8 p_Clearance, uint8 p_MaxClearance, float p_Alpha) {
+        const float s_NormalizedClearance = p_MaxClearance > 0
+            ? std::clamp(static_cast<float>(p_Clearance) / static_cast<float>(p_MaxClearance), 0.f, 1.f) : 0.f;
+
+        return SVector4(
+            1.f - s_NormalizedClearance,
+            s_NormalizedClearance,
+            0.f,
+            p_Alpha
+        );
+    }
+
+    uint8 GetMaximumClearance(const SVoxelSpaceData& p_Data) {
+        uint8 s_MaxClearance = 0;
+
+        for (const SVoxelSVONavLeaf& s_Leaf : p_Data.m_aLeaves) {
+            s_MaxClearance = std::max(s_MaxClearance, s_Leaf.nClearanceVoxels);
+        }
+
+        return s_MaxClearance;
+    }
+
+    bool IsValidLeaf(const SVoxelSVONavLeaf& p_Leaf, const VoxelSpaceDrawOptions& p_Options) {
+        if (p_Leaf.nCellSizePow2 >= 32) {
+            return false;
+        }
+
+        return p_Leaf.nCellSizePow2 >= p_Options.m_MinCellSizePow2 && p_Leaf.nCellSizePow2 <= p_Options.m_MaxCellSizePow2;
+    }
+
+    SVector3 GetLeafSize(const SVoxelSVONavLeaf& p_Leaf, float p_VoxelSize) {
+        const uint32 s_CellSizeInVoxels = uint32{ 1 } << p_Leaf.nCellSizePow2;
+        const float s_CellSize = static_cast<float>(s_CellSizeInVoxels) * p_VoxelSize;
+
+        return SVector3(s_CellSize, s_CellSize, s_CellSize);
+    }
+
+    SVector3 GetLeafCenter(const SVoxelSVONavLeaf& p_Leaf, const SVector3& p_VolumeLocalMin, float p_VoxelSize) {
+        const SVector3 s_LeafSize = GetLeafSize(p_Leaf, p_VoxelSize);
+
+        const SVector3 s_LeafLocalMin(
+            p_VolumeLocalMin.x + static_cast<float>(p_Leaf.nCoordX) * p_VoxelSize,
+            p_VolumeLocalMin.y + static_cast<float>(p_Leaf.nCoordY) * p_VoxelSize,
+            p_VolumeLocalMin.z + static_cast<float>(p_Leaf.nCoordZ) * p_VoxelSize
+        );
+
+        return SVector3(
+            s_LeafLocalMin.x + s_LeafSize.x * 0.5f,
+            s_LeafLocalMin.y + s_LeafSize.y * 0.5f,
+            s_LeafLocalMin.z + s_LeafSize.z * 0.5f
+        );
+    }
+
+    bool IsLeafInsideVolume(const SVector3& p_LeafCenter, const SVector3& p_LeafSize, const SVector3& p_VolumeSize) {
+        const SVector3 s_LeafHalfSize(
+            p_LeafSize.x * 0.5f,
+            p_LeafSize.y * 0.5f,
+            p_LeafSize.z * 0.5f
+        );
+
+        const SVector3 s_VolumeHalfSize(
+            p_VolumeSize.x * 0.5f,
+            p_VolumeSize.y * 0.5f,
+            p_VolumeSize.z * 0.5f
+        );
+
+        constexpr float s_Epsilon = 0.001f;
+
+        return
+            p_LeafCenter.x - s_LeafHalfSize.x >= -s_VolumeHalfSize.x - s_Epsilon &&
+            p_LeafCenter.x + s_LeafHalfSize.x <= s_VolumeHalfSize.x + s_Epsilon &&
+
+            p_LeafCenter.y - s_LeafHalfSize.y >= -s_VolumeHalfSize.y - s_Epsilon &&
+            p_LeafCenter.y + s_LeafHalfSize.y <= s_VolumeHalfSize.y + s_Epsilon &&
+
+            p_LeafCenter.z - s_LeafHalfSize.z >= -s_VolumeHalfSize.z - s_Epsilon &&
+            p_LeafCenter.z + s_LeafHalfSize.z <= s_VolumeHalfSize.z + s_Epsilon;
+    }
+
+    void DrawVoxelSpaceLeaves(
+        IRenderer* p_Renderer,
+        const ZVoxelSpaceEntity* p_VoxelSpace,
+        const SVoxelSpaceData& p_Data,
+        const SMatrix& p_WorldMatrix,
+        const VoxelSpaceDrawOptions& p_Options
+    ) {
+        const float s_VoxelSize = p_VoxelSpace->m_sBakeOptions.fVoxelSize;
+
+        if (!std::isfinite(s_VoxelSize) || s_VoxelSize <= 0.f) {
+            return;
+        }
+
+        const SVector3 s_VolumeSize = p_VoxelSpace->m_vGlobalSize;
+
+        const SVector3 s_VolumeLocalMin(
+            -s_VolumeSize.x * 0.5f,
+            -s_VolumeSize.y * 0.5f,
+            -s_VolumeSize.z * 0.5f
+        );
+
+        const uint8 s_MaxClearance = GetMaximumClearance(p_Data);
+
+        for (const SVoxelSVONavLeaf& s_Leaf : p_Data.m_aLeaves) {
+            if (!IsValidLeaf(s_Leaf, p_Options)) {
+                continue;
+            }
+
+            const SVector3 s_LeafSize = GetLeafSize(s_Leaf, s_VoxelSize);
+            const SVector3 s_LeafHalfSize = s_LeafSize * 0.5f;
+
+            const SVector3 s_LeafCenter = GetLeafCenter(s_Leaf, s_VolumeLocalMin, s_VoxelSize);
+            const SVector3 s_LeafWorldCenter =
+                p_WorldMatrix.Trans +
+                p_WorldMatrix.Right * s_LeafCenter.x -
+                p_WorldMatrix.Backward * s_LeafCenter.y +
+                p_WorldMatrix.ZAxis * s_LeafCenter.z;
+
+            if (!IsLeafInsideVolume(s_LeafCenter, s_LeafSize, s_VolumeSize)) {
+                continue;
+            }
+
+            SVector4 s_FillColor(
+                0.f,
+                1.f,
+                0.f,
+                p_Options.m_LeafFillAlpha
+            );
+
+            SVector4 s_OutlineColor(
+                0.f,
+                1.f,
+                0.f,
+                p_Options.m_LeafOutlineAlpha
+            );
+
+            if (p_Options.m_ColorByClearance) {
+                s_FillColor = GetClearanceColor(
+                    s_Leaf.nClearanceVoxels,
+                    s_MaxClearance,
+                    p_Options.m_LeafFillAlpha
+                );
+
+                s_OutlineColor = GetClearanceColor(
+                    s_Leaf.nClearanceVoxels,
+                    s_MaxClearance,
+                    p_Options.m_LeafOutlineAlpha
+                );
+            }
+
+            if (p_Options.m_DrawFilledLeaves) {
+                p_Renderer->DrawBox3D(
+                    s_LeafWorldCenter,
+                    s_LeafHalfSize,
+                    p_WorldMatrix,
+                    s_FillColor
+                );
+            }
+
+            if (p_Options.m_DrawLeafOutlines) {
+                p_Renderer->DrawBoxWire3D(
+                    s_LeafWorldCenter,
+                    s_LeafHalfSize,
+                    p_WorldMatrix,
+                    s_OutlineColor
+                );
+            }
+        }
+    }
+
+    void DrawVoxelSpace(
+        IRenderer* p_Renderer,
+        const ZVoxelSpaceEntity* p_VoxelSpace,
+        const SVoxelSpaceData& p_Data,
+        const SMatrix& p_WorldMatrix,
+        const VoxelSpaceDrawOptions& p_Options = {}
+    ) {
+        if (!p_Renderer || !p_VoxelSpace) {
+            return;
+        }
+
+        const SVector3 s_VolumeSize = p_VoxelSpace->m_vGlobalSize;
+
+        if (s_VolumeSize.x <= 0.f || s_VolumeSize.y <= 0.f || s_VolumeSize.z <= 0.f) {
+            return;
+        }
+
+        if (p_Options.m_DrawVolume) {
+            p_Renderer->DrawBoxWire3D(
+                p_WorldMatrix.Trans,
+                s_VolumeSize * 0.5f,
+                p_WorldMatrix,
+                SVector4(0.f, 0.5f, 1.f, 0.9f)
+            );
+        }
+
+        DrawVoxelSpaceLeaves(
+            p_Renderer,
+            p_VoxelSpace,
+            p_Data,
+            p_WorldMatrix,
+            p_Options
+        );
+    }
+}
+
 void DebugMod::OnDepthDraw3D(IRenderer* p_Renderer) {
     if (m_DrawSoundConnectors) {
         DrawSoundConnectors(p_Renderer, 1.f);
@@ -180,6 +420,10 @@ void DebugMod::OnDepthDraw3D(IRenderer* p_Renderer) {
 
     if (m_DrawObstacles) {
         DrawObstacles(p_Renderer);
+    }
+
+    if (m_DrawVoxelSpaces) {
+        DrawVoxelSpaces(p_Renderer);
     }
 
     if (m_RenderPlayerHealth || m_RenderPlayerOutfitHitPoints) {
@@ -690,6 +934,40 @@ void DebugMod::DrawObstacles(IRenderer* p_Renderer) {
         );
 
         p_Renderer->DrawText3D(s_Text.c_str(), s_WorldMatrix, s_Color, s_Scale);
+    }
+}
+
+void DebugMod::DrawVoxelSpaces(IRenderer* p_Renderer) {
+    const auto* s_Manager = Globals::VoxelSpaceManager;
+
+    if (!s_Manager) {
+        return;
+    }
+
+    for (const auto& [s_Spawner, s_SpawnedEntities] : s_Manager->m_SpawnerToSpawnedEntities) {
+        if (!s_Spawner || !s_Spawner.m_pInterfaceRef) {
+            continue;
+        }
+
+        const auto& s_SpaceRef = s_Spawner.m_pInterfaceRef->m_rSpace;
+        const auto* s_VoxelSpace = s_SpaceRef.m_pInterfaceRef;
+
+        if (!s_SpaceRef || !s_VoxelSpace) {
+            continue;
+        }
+
+        const auto s_Resource = s_SpaceRef.m_entityRef
+            .GetProperty<TResourcePtr<SVoxelSpaceData>>("m_pVoxelDataResource").Get();
+
+        if (const auto* s_VoxelData = s_Resource.GetResource()) {
+            DrawVoxelSpace(
+                p_Renderer,
+                s_VoxelSpace,
+                *s_VoxelData,
+                s_VoxelSpace->GetObjectToWorldMatrix(),
+                m_VoxelSpaceDrawOptions
+            );
+        }
     }
 }
 

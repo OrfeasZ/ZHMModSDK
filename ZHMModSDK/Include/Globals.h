@@ -45,14 +45,6 @@ class ZInputActionManager;
 class ZSelectionForFreeCameraEditorStyleEntity;
 template <typename T> class TArray;
 template <typename T> class TEntityRef;
-
-namespace AI::Private {
-    class ZAgentsStoreData;
-}
-
-namespace AIFramework::Private {
-    template <typename TData> class TAgentsStore;
-}
 struct SD3D12ObjectPools;
 class ZServerProxyRoute;
 class ZString;
@@ -80,6 +72,7 @@ class ZSharedSoundSensor;
 class ZMutex;
 class ZUIControlsManager;
 class ZSubtitleManager;
+class ZVoxelSpaceManager;
 
 namespace bfx {
     class SystemInstance;
@@ -87,6 +80,14 @@ namespace bfx {
 
 namespace Scaleform {
     class MemoryHeap;
+}
+
+namespace AI::Private {
+    class ZAgentsStoreData;
+}
+
+namespace AIFramework::Private {
+    template <typename TData> class TAgentsStore;
 }
 
 using ZProfileServerPageProxyBaseMap = TMap<ZString, ZServerProxyRoute*>;
@@ -189,4 +190,5 @@ public:
     static void* ZVideoPageControllerEntity_IDisplayControllerBase_vtbl;
     static void* ZDialogEventEntity_ISubtitledPlayer_vtbl;
     static void* ZDialogEventPlayer_ISubtitledPlayer_vtbl;
+    static ZVoxelSpaceManager* VoxelSpaceManager;
 };
