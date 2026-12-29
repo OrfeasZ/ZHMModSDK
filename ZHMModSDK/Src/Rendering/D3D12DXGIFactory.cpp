@@ -7,6 +7,8 @@
 
 using namespace Rendering;
 
+#pragma code_seg(push, ".dxgifac")
+
 D3D12DXGIFactory::D3D12DXGIFactory(IDXGIFactory4* p_Target) :
     m_Target(p_Target) {
     m_Target->AddRef();
@@ -87,3 +89,5 @@ HRESULT D3D12DXGIFactory::CreateSwapChain(
 
     return S_OK;
 }
+
+#pragma code_seg(pop)
