@@ -17,6 +17,19 @@
 
 #include "NavPower.h"
 
+struct VoxelSpaceDrawOptions {
+    bool m_DrawVolume = true;
+    bool m_DrawFilledLeaves = false;
+    bool m_DrawLeafOutlines = true;
+    bool m_ColorByClearance = true;
+
+    float m_LeafFillAlpha = 0.1f;
+    float m_LeafOutlineAlpha = 0.5f;
+
+    uint8 m_MinCellSizePow2 = 0;
+    uint8 m_MaxCellSizePow2 = 31;
+};
+
 class DebugMod : public IPluginInterface {
 public:
     ~DebugMod() override;
@@ -40,6 +53,7 @@ private:
     void DrawSoundConnectors(IRenderer* p_Renderer, float p_Alpha);
     void DrawNavMesh(IRenderer* p_Renderer);
     void DrawObstacles(IRenderer* p_Renderer);
+    void DrawVoxelSpaces(IRenderer* p_Renderer);
 
     void GenerateReasoningGridVertices();
     void GenerateVerticesForSmallQuads();
@@ -103,6 +117,9 @@ private:
     std::vector<Line> m_NavMeshLines;
     std::vector<Line> m_NavMeshConnectivityLines;
     std::unordered_map<IPFObstacleInternal*, uint64_t> m_ObstacleToEntityID;
+
+    bool m_DrawVoxelSpaces = false;
+    VoxelSpaceDrawOptions m_VoxelSpaceDrawOptions;
 };
 
 DECLARE_ZHM_PLUGIN(DebugMod)

@@ -675,3 +675,10 @@ PATTERN_RELATIVE_GLOBAL(
     3,
     void*, ZDialogEventPlayer_ISubtitledPlayer_vtbl
 );
+
+PATTERN_RELATIVE_GLOBAL(
+    "\x48\x8D\x0D\x00\x00\x00\x00\x48\x89\x44\x24\x20\xE8\x00\x00\x00\x00\x84\xC0",
+    "xxx????xxxxxx????xx",
+    3,
+    ZVoxelSpaceManager*, VoxelSpaceManager
+);
