@@ -132,6 +132,9 @@ class ZMorphemeTrajectoryTrack : public ZTrajectoryTrackBase {
     bool m_bRunAIInGaps;
 };
 
+class ZFoVAnimation;
+class ZAnimatedBoneScales;
+
 namespace NMP {
     class DataBuffer;
     class Vector3;
@@ -157,11 +160,14 @@ namespace MR {
         virtual void locate() = 0;
         virtual void dislocate() = 0;
         virtual bool CanRetarget() = 0;
+
+        const Rig* m_pRig;
+        const RigToAnimMap* m_pRigToAnimMap;
+        const EventSequenceHeader* m_pEvents;
+        const ZAnimatedBoneScales* m_pAnimatedBoneScales;
+        void* m_pAnimationResource;
     };
 }
-
-class ZFoVAnimation;
-class ZAnimatedBoneScales;
 
 class ZAnimationResource {
 public:

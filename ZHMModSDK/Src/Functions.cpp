@@ -859,3 +859,10 @@ PATTERN_FUNCTION(
     Scaleform_Render_Text_DocView_SetParagraphFormat,
     void(Scaleform::Render::Text::DocView* const th, const Scaleform::Render::Text::ParagraphFormat* const fmt, Scaleform::UPInt startPos, Scaleform::UPInt endPos)
 );
+
+PATTERN_FUNCTION(
+    "\x48\x89\x5C\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xEC\x00\x48\x8B\xF2\x48\x8B\xF9\x66\x66\x66\x0F\x1F\x84\x00\x00\x00\x00\x00",
+    "xxxxxxxxxxxxxx?xxxxxxxxxxxxxxxxx",
+    ZMorphemeNetworkDef_GetAnimSource,
+    MR::IAnimSource* (MR::NetworkDef* pNetworkDef, IVariationInstance* pVariationInstance, uint32 nNodeID)
+);

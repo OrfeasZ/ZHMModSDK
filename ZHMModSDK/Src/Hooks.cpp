@@ -760,3 +760,24 @@ PATTERN_VTABLE_HOOK(
     ZDialogEventPlayer_OnMarker,
     void(ZDialogEventPlayer* th, const SAudioMarkerData& data)
 );
+
+PATTERN_HOOK(
+    "\x48\x8B\xC4\x48\x89\x58\x08\x48\x89\x70\x10\x48\x89\x78\x20\x4C\x89\x40\x18\x55\x41\x54",
+    "xxxxxxxxxxxxxxxxxxxxxx",
+    ZNodeAnimIOI_TransformTask_sampleAnimSource,
+    void(ZNodeAnimIOI::TransformTask* th, MR::Network* network, NMP::DataBuffer* outputBuffer)
+);
+
+PATTERN_HOOK(
+    "\x48\x89\x5C\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xEC\x00\x48\x8B\xDA\x4C\x8B\xC1",
+    "xxxxxxxxxxxxxx?xxxxxx",
+    MR_NodeBlendBase_TransformTask_Run,
+    NMP::DataBuffer* (MR::NodeBlendBase::TransformTask* th, MR::Network* network)
+);
+
+PATTERN_HOOK(
+    "\x48\x8B\xC4\x53\x57\x48\x81\xEC\x00\x00\x00\x00\x48\x89\x68\x08",
+    "xxxxxxxx????xxxx",
+    ZMorphemeNetworkInstance_UpdateNetworkFull,
+    void(ZMorphemeNetworkInstance* th, float fDeltaTime, bool bIsOnMainThread, bool bPrintDebug)
+);
