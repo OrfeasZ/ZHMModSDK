@@ -68,6 +68,7 @@ private:
     bool CheckForUpdates() const;
 
     void UpdateResourceIDsDownload();
+    void UpdateLocalizationKeysDownload();
 
 public:
     void OnModLoaded(const std::string& p_Name, IPluginInterface* p_Mod, bool p_LiveLoad);
@@ -110,6 +111,8 @@ public:
     bool HasShownUIToggleWarning() const { return m_HasShownUIToggleWarning.load(std::memory_order_acquire); }
 
     void SetHasShownUIToggleWarning();
+
+    bool GetUseGameCursor() const { return m_UseGameCursor; }
 
 public:
 #pragma region IModSDK implementation
@@ -305,6 +308,10 @@ public:
 
     bool AreResourceIDsLoaded() override;
 
+    bool GetLocalizationKey(uint32_t p_Hash, ZString& p_Key) override;
+
+    bool AreLocalizationKeysLoaded() override;
+
     // A byte patch of game code, found by pattern and checked against the original bytes before it is applied.
     struct SCodePatch {
         const char* Name;
@@ -360,6 +367,8 @@ private:
     bool m_IsSceneLoadingLoggingEnabled = false;
     bool m_IsScaleformLoggingEnabled = false;
 
+    bool m_UseGameCursor = true;
+
     std::unordered_map<ZRuntimeResourceID, TArray<uint32_t>> m_ResourceIdToChunkMap;
     std::unordered_map<uint32_t, size_t> m_ChunkIndexToResourcePackageCount;
     std::vector<SCodePatch> m_WwiseDestructorPatches;
@@ -369,6 +378,11 @@ private:
     std::mutex m_ResourceIDsMutex;
     std::jthread m_ResourceIDsDownloadThread;
     std::atomic<bool> m_AreResourceIDsLoaded = false;
+
+    std::unordered_map<uint32_t, std::string> m_LocalizationKeys;
+    std::mutex m_LocalizationKeysMutex;
+    std::jthread m_LocalizationKeysDownloadThread;
+    std::atomic<bool> m_AreLocalizationKeysLoaded = false;
 
     std::optional<std::string> m_SmfDeploymentPath;
 

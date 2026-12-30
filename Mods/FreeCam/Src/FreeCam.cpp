@@ -367,16 +367,16 @@ void FreeCam::OnDrawUI(bool p_HasFocus) {
                 SetSettingBool("general", "move_in_freecam", m_MoveInFreeCam);
             }
 
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Whether the Hitman should move along with the camera when in freecam.");
+            }
+
             if (ImGui::Checkbox("Pause game in freecam", &m_GamePaused)) {
                 SetSettingBool("general", "toggle_pause", m_GamePaused);
 
                 if (m_FreeCamActive) {
                     Globals::GameTimeManager->m_bPaused = m_GamePaused;
                 }
-            }
-
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Whether the Hitman should move along with the camera when in freecam.");
             }
 
             if (ImGui::Button(ICON_MD_SPORTS_ESPORTS " Show freecam controls")) {

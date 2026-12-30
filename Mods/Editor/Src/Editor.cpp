@@ -34,7 +34,7 @@
 #include "Util/StringUtils.h"
 #include "Util/HttpUtils.h"
 
-Editor::Editor() : m_AssetBrowser(m_EntityTreeDeleter) {
+Editor::Editor() : m_AssetBrowser(*this) {
     // Disable ZTemplateEntityBlueprintFactory freeing its associated data.
     uint8_t s_Nop[0x45] = {};
     memset(s_Nop, 0x90, sizeof(s_Nop));
@@ -145,6 +145,8 @@ void Editor::Init() {
     SetEditorScale(m_UiScale);
 
     m_BoxReflectionOutputFolder = GetSetting("general", "box_reflection_output_folder", "").c_str();
+
+    m_AssetBrowser.Init();
 }
 
 void Editor::OnDrawMenu() {
@@ -325,18 +327,16 @@ void Editor::OnEngineInitialized() {
     m_PinDataTypes.push_back(std::make_pair("ZGuid", s_TypeRegistry->GetTypeID("ZGuid")));
     m_PinDataTypes.push_back(std::make_pair("ZGameTime", s_TypeRegistry->GetTypeID("ZGameTime")));
 
-    for (const auto& [s_TypeName, s_TypeID] : (*Globals::TypeRegistry)->m_types) {
-        if (s_TypeID->GetTypeInfo()->IsClass()) {
-            if (s_TypeName.StartsWith("TEntityRef<") || s_TypeName.StartsWith("TResourcePtr<")) {
-                m_PinDataTypes.push_back(std::make_pair(s_TypeName.c_str(), s_TypeRegistry->GetTypeID(s_TypeName)));
-            }
+    for (const auto& [s_TypeName, s_TypeID] : s_TypeRegistry->m_types) {
+        if (!s_TypeID->GetTypeInfo()->IsClass()) {
+            continue;
         }
-    }
 
-    for (const auto& [s_TypeName, s_TypeID] : (*Globals::TypeRegistry)->m_types) {
-        if (s_TypeID->GetTypeInfo()->IsClass()) {
-            m_ClassNames.push_back(std::string(s_TypeName.c_str(), s_TypeName.size()));
+        if (s_TypeName.StartsWith("TEntityRef<") || s_TypeName.StartsWith("TResourcePtr<")) {
+            m_PinDataTypes.push_back(std::make_pair(s_TypeName.c_str(), s_TypeRegistry->GetTypeID(s_TypeName)));
         }
+
+        m_ClassNames.push_back(std::string(s_TypeName.c_str(), s_TypeName.size()));
     }
 
     std::sort(

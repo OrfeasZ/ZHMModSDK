@@ -948,6 +948,15 @@ bool Editor::RenderEntityRow(const EntityTreeRow& p_Row, bool& p_OpenStateChange
 
     ImGui::SetCursorPosX(s_NameStartX - m_EntityTreeNameScroll);
 
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+
+    const ImGuiID s_NodeID = ImGui::GetID("##EntityTreeNode");
+
+    // Prevent Enter and Space from toggling the subtree so they only select the entity.
+    if (g.NavId == s_NodeID && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Space))) {
+        g.NavActivateId = 0;
+    }
+
     auto s_Open = ImGui::TreeNodeEx(
         "##EntityTreeNode",
         s_Flags | ImGuiTreeNodeFlags_SpanAllColumns,

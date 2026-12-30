@@ -96,6 +96,9 @@ target_compile_definitions(ZHMModSDK PRIVATE
 target_link_options(ZHMModSDK PRIVATE
         /DELAYLOAD:d3d12.dll
         /DELAYLOAD:dxgi.dll
+
+        # Keeps functions that other software hooks off the pages of unrelated code. See D3D12DXGIFactory.h.
+        /INCREMENTAL:NO
 )
 
 target_link_libraries(ZHMModSDK PUBLIC

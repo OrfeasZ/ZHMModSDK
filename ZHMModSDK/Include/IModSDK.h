@@ -465,6 +465,20 @@ public:
      * @return True if the resource IDs are available, false otherwise.
      */
     virtual bool AreResourceIDsLoaded() = 0;
+
+    /**
+     * Try to get the localization key associated with a LINE CRC32 hash.
+     * @param p_Hash The CRC32 hash to look up.
+     * @param p_Key The output localization key.
+     * @return True if the localization key was found, false otherwise.
+     */
+    virtual bool GetLocalizationKey(uint32_t p_Hash, ZString& p_Key) = 0;
+
+    /**
+     * Check whether the localization keys have finished loading successfully.
+     * @return True if the localization keys are available, false otherwise.
+     */
+    virtual bool AreLocalizationKeysLoaded() = 0;
 };
 
 /**

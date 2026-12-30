@@ -66,6 +66,7 @@ set(MODS
         World
         FreelancerSeeder
         QuickSave
+        ScaleformInspector
 )
 
 foreach (MOD IN LISTS MODS)

@@ -745,3 +745,18 @@ PATTERN_HOOK(
     ZPlanningPageControllerEntity_OnPageOpened,
     void(ZPlanningPageControllerEntity* th, const SMenuPageChangeRequest& request)
 );
+
+PATTERN_HOOK(
+    "\x40\x57\x48\x83\xEC\x00\x8B\x42\x0C",
+    "xxxxx?xxx",
+    ZDialogEventEntity_OnWavFilenameMarker,
+    void(ZDialogEventEntity* th, const SAudioMarkerData& data)
+);
+
+PATTERN_VTABLE_HOOK(
+    "\x48\x8D\x05\x00\x00\x00\x00\x48\x89\x41\x08\x48\x8D\x54\x24\x20",
+    "xxx????xxxxxxxxx",
+    3,
+    ZDialogEventPlayer_OnMarker,
+    void(ZDialogEventPlayer* th, const SAudioMarkerData& data)
+);
