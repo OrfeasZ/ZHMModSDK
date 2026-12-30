@@ -229,6 +229,7 @@ void DebugMod::DrawCurrentAnimationsWindow() {
     };
 
     std::vector<ActorOption> s_Actors;
+
     if (Globals::ActorManager) {
         const auto& s_Activated = Globals::ActorManager->m_activatedActors;
         s_Actors.reserve(s_Activated.size());
@@ -249,7 +250,7 @@ void DebugMod::DrawCurrentAnimationsWindow() {
 
             const uint64_t s_ID = s_Ref->GetType()->m_nEntityID;
             const std::string s_Name = s_Actor->m_sActorName.size() ? s_Actor->m_sActorName.c_str() : "Actor";
-            s_Actors.push_back({ s_ID, s_Actor, fmt::format("{} ({})", s_Name, s_Actor->m_nActorRuntimeId) });
+            s_Actors.push_back({ s_ID, s_Actor, s_Name });
         }
 
         std::sort(s_Actors.begin(), s_Actors.end(),
