@@ -444,6 +444,26 @@ DEFINE_DETOUR_WITH_CONTEXT(ModSDK, void*, ZWwiseIOHookBlocking_InitPackageStream
     return HookResult<void*>(HookAction::Return(), th);
 }
 
+void ModSDK::SetResourceLibAllocator() {
+    // Game structs created by ResourceLib end up being freed by the game, so they need to come from its allocator.
+    static Allocator s_Allocator {
+        .Alloc = [](size_t p_Size, size_t p_Alignment) -> void* {
+            // ResourceLib asks for an alignment of 1 for byte buffers, but expects them to be
+            // aligned to at least the size of a pointer, like its default allocator does.
+            return (*Globals::MemoryManager)->m_pNormalAllocator->AllocateAligned(
+                p_Size, std::max(p_Alignment, sizeof(void*))
+            );
+        },
+        .Free = [](void* p_Ptr) {
+            if (p_Ptr) {
+                (*Globals::MemoryManager)->m_pNormalAllocator->Free(p_Ptr);
+            }
+        }
+    };
+
+    HM3_SetAllocator(&s_Allocator);
+}
+
 std::tuple<ZResourceIndex, ZRuntimeResourceID> ModSDK::LoadResourceFromBIN1(
     ResourceMem* p_ResourceMem, std::string_view p_MetaJson, std::function<void(ZResourcePending*)> p_Install
 ) {
