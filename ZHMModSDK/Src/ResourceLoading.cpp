@@ -690,6 +690,14 @@ bool ModSDK::LoadQnEntity(
 
     Logger::Debug("TBLU rid = {}, index = {}", s_TbluId, s_TbluIndex.val);
 
+    // The installers return true even when they fail, but then the resource doesn't have any data.
+    // Installing the TEMP without its blueprint would crash, so we need to stop here.
+    if (!p_BlueprintFactoryOut) {
+        Logger::Error("Failed to install TBLU resource {}.", s_TbluId);
+        HM3_GetGeneratorForResource("TEMP")->FreeResourceMem(s_ResourceTempMem);
+        return false;
+    }
+
     Logger::Debug("Creating TEMP resource...");
 
     auto [s_TempIndex, s_TempId] = LoadResourceFromBIN1(
@@ -705,6 +713,11 @@ bool ModSDK::LoadQnEntity(
     });
 
     Logger::Debug("TEMP rid = {}, index = {}", s_TempId, s_TempIndex.val);
+
+    if (!p_FactoryOut) {
+        Logger::Error("Failed to install TEMP resource {}.", s_TempId);
+        return false;
+    }
 
     return true;
 }

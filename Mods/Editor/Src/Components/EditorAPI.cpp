@@ -195,19 +195,23 @@ void Editor::SpawnQnEntity(
         throw std::runtime_error("Scene is not yet loaded. Cannot spawn entities.");
     }
 
-    // If entity is already spawned, destroy it first.
-    for (const ZEntityRef s_Entity : m_SpawnedEntities | std::views::keys) {
-        if (s_Entity->GetType()->m_nEntityID == p_EntityId) {
-            DestroyEntityInternal(s_Entity, p_ClientId, ChangeMode::Commit);
-            break;
-        }
-    }
-
     TResourcePtr<ZTemplateEntityBlueprintFactory> s_BpFactory;
     TResourcePtr<ZTemplateEntityFactory> s_Factory;
 
     if (!SDK()->LoadQnEntity(p_QnJson, s_BpFactory, s_Factory)) {
         throw std::runtime_error("Failed to load entity from QN JSON.");
+    }
+
+    if (!CanSpawnTemplate(s_Factory.GetResource(), p_Name)) {
+        throw std::runtime_error("Entity can't be spawned, because it could crash the game. See the log for the reason.");
+    }
+
+    // If entity is already spawned, destroy it. We do this last, so it's kept if the new one is rejected.
+    for (const ZEntityRef s_Entity : m_SpawnedEntities | std::views::keys) {
+        if (s_Entity->GetType()->m_nEntityID == p_EntityId) {
+            DestroyEntityInternal(s_Entity, p_ClientId, ChangeMode::Commit);
+            break;
+        }
     }
 
     ZEntityRef s_SpawnedEnt;
