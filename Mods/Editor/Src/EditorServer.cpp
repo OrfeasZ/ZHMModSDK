@@ -1108,6 +1108,9 @@ void EditorServer::WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SP
                 }
             }
 
+            s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo()->m_pTypeFunctions->destruct(s_Data);
+            (*Globals::MemoryManager)->m_pNormalAllocator->Free(s_Data);
+
             p_Stream << "]}";
         }
         else {
