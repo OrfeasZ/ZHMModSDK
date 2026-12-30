@@ -64,7 +64,7 @@ void DebugMod::OnDrawMenu() {
         m_ShowPositionsWindow = !m_ShowPositionsWindow;
     }
 
-    if (ImGui::Button(ICON_MD_PLAY_ARROW " CURRENT ANIMATIONS")) {
+    if (ImGui::Button(ICON_MD_PLAY_ARROW " ANIMATIONS")) {
         m_ShowCurrentAnimationsWindow = !m_ShowCurrentAnimationsWindow;
     }
 }
@@ -72,7 +72,7 @@ void DebugMod::OnDrawMenu() {
 void DebugMod::OnDrawUI(bool p_HasFocus) {
     DrawOptions(p_HasFocus);
     DrawPositionBox(p_HasFocus);
-    DrawCurrentAnimationsWindow();
+    DrawAnimationsWindow();
 }
 
 void DebugMod::DrawOptions(const bool p_HasFocus) {

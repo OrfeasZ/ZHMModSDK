@@ -208,13 +208,13 @@ namespace {
     }
 }
 
-void DebugMod::DrawCurrentAnimationsWindow() {
+void DebugMod::DrawAnimationsWindow() {
     if (!m_ShowCurrentAnimationsWindow) {
         return;
     }
 
     ImGui::PushFont(SDK()->GetImGuiBlackFont());
-    const auto s_IsWindowExpanded = ImGui::Begin("Current animations", &m_ShowCurrentAnimationsWindow);
+    const auto s_IsWindowExpanded = ImGui::Begin(ICON_MD_PLAY_ARROW " Animations", &m_ShowCurrentAnimationsWindow);
     ImGui::PushFont(SDK()->GetImGuiRegularFont());
 
     if (!s_IsWindowExpanded) {
