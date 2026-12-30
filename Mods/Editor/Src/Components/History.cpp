@@ -242,7 +242,8 @@ bool Editor::ApplyHistoryEntry(const HistoryEntry& p_Entry, const bool p_IsUndo)
         return false;
     }
 
-    if (!SpawnEntityInternal(s_Spawn)) {
+    // Loading a QN entity again replaces its factory, even if the new one can't be spawned.
+    if (!CanSpawnTemplate(s_Spawn.Factory.GetResource(), s_Spawn.Name) || !SpawnEntityInternal(s_Spawn)) {
         return false;
     }
 
