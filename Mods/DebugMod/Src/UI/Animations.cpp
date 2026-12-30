@@ -209,12 +209,12 @@ namespace {
 }
 
 void DebugMod::DrawAnimationsWindow() {
-    if (!m_ShowCurrentAnimationsWindow) {
+    if (!m_ShowAnimationsWindow) {
         return;
     }
 
     ImGui::PushFont(SDK()->GetImGuiBlackFont());
-    const auto s_IsWindowExpanded = ImGui::Begin(ICON_MD_PLAY_ARROW " Animations", &m_ShowCurrentAnimationsWindow);
+    const auto s_IsWindowExpanded = ImGui::Begin(ICON_MD_PLAY_ARROW " Animations", &m_ShowAnimationsWindow);
     ImGui::PushFont(SDK()->GetImGuiRegularFont());
 
     if (!s_IsWindowExpanded) {

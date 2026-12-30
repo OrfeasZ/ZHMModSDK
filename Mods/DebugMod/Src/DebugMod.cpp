@@ -65,7 +65,7 @@ void DebugMod::OnDrawMenu() {
     }
 
     if (ImGui::Button(ICON_MD_PLAY_ARROW " ANIMATIONS")) {
-        m_ShowCurrentAnimationsWindow = !m_ShowCurrentAnimationsWindow;
+        m_ShowAnimationsWindow = !m_ShowAnimationsWindow;
     }
 }
 

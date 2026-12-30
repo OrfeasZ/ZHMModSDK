@@ -51,7 +51,7 @@ private:
 private:
     void DrawOptions(bool p_HasFocus);
     void DrawPositionBox(bool p_HasFocus);
-    void DrawCurrentAnimationsWindow();
+    void DrawAnimationsWindow();
 
     void DrawReasoningGrid(IRenderer* p_Renderer);
     void DrawSoundConnectors(IRenderer* p_Renderer, float p_Alpha);
@@ -126,7 +126,7 @@ private:
 private:
     bool m_ShowDebugWindow = false;
     bool m_ShowPositionsWindow = false;
-    bool m_ShowCurrentAnimationsWindow = false;
+    bool m_ShowAnimationsWindow = false;
 
     bool m_RenderPlayerHealth = false;
     bool m_RenderPlayerOutfitHitPoints = false;
