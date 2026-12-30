@@ -587,6 +587,7 @@ bool ModSDK::LoadQnEntity(
         QnConvertedData* QnData;
         ResourceMem* TempMem;
         ResourceMem* TbluMem;
+        std::string Error = "Unknown error.";
     };
 
     SGenerateContext s_Context { s_QnData, nullptr, nullptr };
@@ -599,17 +600,25 @@ bool ModSDK::LoadQnEntity(
         [](LPVOID p_Param) -> DWORD {
             auto* s_Context = static_cast<SGenerateContext*>(p_Param);
 
-            s_Context->TempMem = HM3_GetGeneratorForResource("TEMP")->FromJsonStringToResourceMem(
-                s_Context->QnData->factory_json,
-                strlen(s_Context->QnData->factory_json),
-                false
-            );
+            try {
+                s_Context->TempMem = HM3_GetGeneratorForResource("TEMP")->FromJsonStringToResourceMem(
+                    s_Context->QnData->factory_json,
+                    strlen(s_Context->QnData->factory_json),
+                    false
+                );
 
-            s_Context->TbluMem = HM3_GetGeneratorForResource("TBLU")->FromJsonStringToResourceMem(
-                s_Context->QnData->blueprint_json,
-                strlen(s_Context->QnData->blueprint_json),
-                false
-            );
+                s_Context->TbluMem = HM3_GetGeneratorForResource("TBLU")->FromJsonStringToResourceMem(
+                    s_Context->QnData->blueprint_json,
+                    strlen(s_Context->QnData->blueprint_json),
+                    false
+                );
+            }
+            catch (const std::exception& e) {
+                s_Context->Error = e.what();
+            }
+            catch (...) {
+                s_Context->Error = "Unknown exception.";
+            }
 
             return 0;
         },
@@ -631,7 +640,16 @@ bool ModSDK::LoadQnEntity(
     free_qn_converted_data(s_QnData);
 
     if (!s_ResourceTbluMem || !s_ResourceTempMem) {
-        Logger::Error("Failed to generate editor resources.");
+        Logger::Error("Failed to generate editor resources: {}", s_Context.Error);
+
+        // One of the two may have been generated before the other one failed.
+        if (s_ResourceTempMem) {
+            HM3_GetGeneratorForResource("TEMP")->FreeResourceMem(s_ResourceTempMem);
+        }
+
+        if (s_ResourceTbluMem) {
+            HM3_GetGeneratorForResource("TBLU")->FreeResourceMem(s_ResourceTbluMem);
+        }
 
         return false;
     }
