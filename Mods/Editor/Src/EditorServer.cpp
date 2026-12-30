@@ -1022,6 +1022,15 @@ void EditorServer::WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SP
             s_Data, reinterpret_cast<void*>(s_PropertyAddress)
         );
 
+    if (s_PropertyInfo->m_propertyInfo.m_Type->ContainsVariant()) {
+        // ResourceLib would crash trying to read this, so use the SDK's serializer. The object frees the data.
+        ZDynamicObject s_Value;
+        s_Value.UNSAFE_Assign(s_PropertyInfo->m_propertyInfo.m_Type, s_Data);
+
+        p_Stream << s_Value.ToJson() << "}";
+        return;
+    }
+
     if (s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo() &&
         s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo()->IsEntity()) {
         auto* s_EntityData = reinterpret_cast<TEntityRef<ZEntityImpl>*>(s_Data);
