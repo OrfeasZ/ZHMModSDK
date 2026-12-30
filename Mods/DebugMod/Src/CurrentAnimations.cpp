@@ -474,10 +474,7 @@ void DebugMod::DrawCurrentAnimationsWindow() {
         ImGui::PopID();
         };
 
-    if (!s_Complete) {
-        ImGui::TextUnformatted("No current animation data");
-    }
-    else if (ImGui::BeginTable(
+    if (ImGui::BeginTable(
         "##CurrentPlayerAnimationRows",
         4,
         ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
@@ -489,6 +486,12 @@ void DebugMod::DrawCurrentAnimationsWindow() {
         ImGui::TableSetupColumn("Bone contribution");
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
+
+        if (!s_Complete) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled("No current animation data");
+        }
 
         for (const auto& [s_Hash, s_Row] : s_Resources) {
             ImGui::TableNextRow();
