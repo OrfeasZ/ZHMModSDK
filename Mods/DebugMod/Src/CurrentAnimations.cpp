@@ -331,10 +331,29 @@ void DebugMod::DrawCurrentAnimationsWindow() {
         }
     }
 
-    const auto [s_Contributors, s_Complete] = ComputePoseContributors(std::move(s_Trace));
+    auto [s_Contributors, s_Complete] = ComputePoseContributors(std::move(s_Trace));
+
+    const double s_Now = ImGui::GetTime();
+    constexpr double s_TraceGracePeriod = 0.25;
+
+    if (s_Complete) {
+        m_LastCompleteAnimationNetwork = s_Network;
+        m_LastCompleteAnimationActorID = m_SelectedAnimationActorID;
+        m_LastCompleteAnimations = s_Animations;
+        m_LastCompleteContributors = s_Contributors;
+        m_LastCompleteAnimationTime = s_Now;
+    }
+    else if (s_Network && s_Network == m_LastCompleteAnimationNetwork &&
+        m_SelectedAnimationActorID == m_LastCompleteAnimationActorID &&
+        s_Now - m_LastCompleteAnimationTime <= s_TraceGracePeriod) {
+        s_Animations = m_LastCompleteAnimations;
+        s_Contributors = m_LastCompleteContributors;
+        s_Complete = true;
+    }
 
     if (!s_Complete) {
-        ImGui::TextUnformatted("Pose trace incomplete");
+        ImGui::TextUnformatted("No current animation data");
+
         ImGui::PopFont();
         ImGui::End();
         ImGui::PopFont();

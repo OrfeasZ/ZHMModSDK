@@ -178,6 +178,12 @@ private:
     std::unordered_map<MR::Network*, AnimationMap> m_CurrentAnimations;
     std::unordered_map<MR::Network*, AnimationMap> m_DisplayedAnimations;
     std::mutex m_AnimationsMutex;
+
+    MR::Network* m_LastCompleteAnimationNetwork = nullptr;
+    uint64_t m_LastCompleteAnimationActorID = 0;
+    AnimationMap m_LastCompleteAnimations;
+    std::map<uint32_t, double> m_LastCompleteContributors;
+    double m_LastCompleteAnimationTime = -1.0;
 };
 
 DECLARE_ZHM_PLUGIN(DebugMod)
