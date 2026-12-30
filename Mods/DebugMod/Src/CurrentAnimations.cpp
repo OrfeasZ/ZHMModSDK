@@ -1,19 +1,21 @@
 #include "DebugMod.h"
-#include "Hooks.h"
-#include "Functions.h"
-#include "Globals.h"
-#include "Util/ImGuiUtils.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <map>
+#include <unordered_map>
+
+#include <IconsMaterialDesign.h>
 
 #include <Glacier/ZActor.h>
 #include <Glacier/ZMorpheme.h>
 #include <Glacier/ZSequence.h>
-#include <imgui_stdlib.h>
-#include <algorithm>
-#include <cmath>
-#include <cstring>
-#include <iterator>
-#include <map>
-#include <unordered_map>
+
+#include "Hooks.h"
+#include "Functions.h"
+#include "Globals.h"
+#include "Util/ImGuiUtils.h"
 
 namespace {
     std::pair<std::map<uint32_t, double>, bool> ComputePoseContributors(
@@ -325,7 +327,7 @@ void DebugMod::DrawCurrentAnimationsWindow() {
     }
 
     ImGui::SameLine();
-    const bool s_ClearRecords = ImGui::Button("Clear records");
+    const bool s_ClearRecords = ImGui::Button(ICON_MD_DELETE " Clear records");
 
     AnimationMap s_Animations;
     std::vector<AnimationTraceEvent> s_Trace;
@@ -433,6 +435,45 @@ void DebugMod::DrawCurrentAnimationsWindow() {
         s_Log.m_ActiveRecords = std::move(s_CurrentRecords);
     }
 
+    const auto s_DrawHashActions = [&](uint64_t p_Hash, const void* p_RowID) {
+        const std::string s_HashText = fmt::format("{:016X}", p_Hash);
+        ZString s_ResourceID;
+        const bool s_HasPath = SDK()->GetResourceID(ZRuntimeResourceID(p_Hash), s_ResourceID);
+        const std::string s_Path = s_HasPath ? s_ResourceID.c_str() : "";
+
+        ImGui::PushID(p_RowID);
+        ImGui::TextUnformatted(s_HashText.c_str());
+
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", s_HasPath ? s_Path.c_str() : "Animation path unavailable");
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::SmallButton(ICON_MD_CONTENT_COPY "##CopyHash")) {
+            CopyToClipboard(s_HashText);
+        }
+
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Copy hash");
+        }
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!s_HasPath);
+
+        if (ImGui::SmallButton(ICON_MD_CONTENT_COPY "##CopyPath")) {
+            CopyToClipboard(s_Path);
+        }
+
+        ImGui::EndDisabled();
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("%s", s_HasPath ? "Copy animation path" : "Animation path unavailable");
+        }
+
+        ImGui::PopID();
+        };
+
     if (!s_Complete) {
         ImGui::TextUnformatted("No current animation data");
     }
@@ -459,7 +500,7 @@ void DebugMod::DrawCurrentAnimationsWindow() {
             ImGui::TextUnformatted(s_Row.m_Name.c_str());
 
             ImGui::TableNextColumn();
-            ImGui::Text("%016llX", static_cast<uint64_t>(s_Hash));
+            s_DrawHashActions(s_Hash, &s_Row);
 
             ImGui::TableNextColumn();
             ImGui::Text("%.6f", s_Row.m_Contribution);
@@ -497,7 +538,7 @@ void DebugMod::DrawCurrentAnimationsWindow() {
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(s_Record.m_Name.c_str());
                 ImGui::TableNextColumn();
-                ImGui::Text("%016llX", static_cast<uint64_t>(s_Record.m_Hash));
+                s_DrawHashActions(s_Record.m_Hash, &s_Record);
                 ImGui::TableNextColumn();
                 ImGui::Text("%.6f", s_Record.m_BoneContribution);
             }
