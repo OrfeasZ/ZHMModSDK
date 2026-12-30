@@ -314,6 +314,19 @@ void DebugMod::DrawCurrentAnimationsWindow() {
         s_Player.m_pInterfaceRef->m_pMorphemeNetwork ?
         s_Player.m_pInterfaceRef->m_pMorphemeNetwork->m_pNetwork : nullptr;
 
+    auto& s_Log = m_AnimationLogs[m_SelectedAnimationActorID];
+
+    if (ImGui::Checkbox("Record animation changes", &s_Log.m_Enabled) && s_Log.m_Enabled) {
+        if (s_Log.m_Records.empty()) {
+            s_Log.m_StartedAt = ImGui::GetTime();
+        }
+
+        s_Log.m_ActiveRecords.clear();
+    }
+
+    ImGui::SameLine();
+    const bool s_ClearRecords = ImGui::Button("Clear records");
+
     AnimationMap s_Animations;
     std::vector<AnimationTraceEvent> s_Trace;
 
@@ -332,6 +345,7 @@ void DebugMod::DrawCurrentAnimationsWindow() {
     }
 
     auto [s_Contributors, s_Complete] = ComputePoseContributors(std::move(s_Trace));
+    const bool s_FreshTrace = s_Complete;
 
     const double s_Now = ImGui::GetTime();
     constexpr double s_TraceGracePeriod = 0.25;
@@ -351,35 +365,16 @@ void DebugMod::DrawCurrentAnimationsWindow() {
         s_Complete = true;
     }
 
-    if (!s_Complete) {
-        ImGui::TextUnformatted("No current animation data");
+    struct ResourceRow {
+        std::string m_Name;
+        std::vector<uint32_t> m_NodeIDs;
+        std::string m_NodeIDText;
+        double m_Contribution = 0.0;
+    };
 
-        ImGui::PopFont();
-        ImGui::End();
-        ImGui::PopFont();
-        return;
-    }
+    std::map<uint64_t, ResourceRow> s_Resources;
 
-    if (ImGui::BeginTable(
-        "##CurrentPlayerAnimationRows",
-        4,
-        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-        ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY)) {
-        ImGui::TableSetupColumn("Node IDs");
-        ImGui::TableSetupColumn("Name");
-        ImGui::TableSetupColumn("Animation hash");
-        ImGui::TableSetupColumn("Bone contribution");
-        ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableHeadersRow();
-
-        struct ResourceRow {
-            std::string m_Name;
-            std::vector<uint32_t> m_NodeIDs;
-            double m_Contribution = 0.0;
-        };
-
-        std::map<uint64_t, ResourceRow> s_Resources;
-
+    if (s_Complete) {
         for (const auto& [s_NodeID, s_Contribution] : s_Contributors) {
             if (const auto s_It = s_Animations.find(s_NodeID); s_It != s_Animations.end()) {
                 auto& s_Row = s_Resources[s_It->second.m_ResourceID.GetID()];
@@ -392,29 +387,120 @@ void DebugMod::DrawCurrentAnimationsWindow() {
         for (auto& [s_Hash, s_Row] : s_Resources) {
             std::sort(s_Row.m_NodeIDs.begin(), s_Row.m_NodeIDs.end());
 
-            std::string s_NodeIDs;
-
             for (const uint32_t s_NodeID : s_Row.m_NodeIDs) {
-                if (!s_NodeIDs.empty()) {
-                    s_NodeIDs += ", ";
+                if (!s_Row.m_NodeIDText.empty()) {
+                    s_Row.m_NodeIDText += ", ";
                 }
 
-                s_NodeIDs += std::to_string(s_NodeID);
+                s_Row.m_NodeIDText += std::to_string(s_NodeID);
             }
+        }
+    }
 
+    std::map<uint64_t, AnimationRecord> s_CurrentRecords;
+
+    if (s_Complete) {
+        for (const auto& [s_Hash, s_Row] : s_Resources) {
+            s_CurrentRecords.emplace(s_Hash, AnimationRecord{
+                s_Now - s_Log.m_StartedAt, true, s_Row.m_NodeIDText,
+                s_Row.m_Name, s_Hash, s_Row.m_Contribution
+                });
+        }
+    }
+
+    if (s_ClearRecords) {
+        s_Log.m_Records.clear();
+        s_Log.m_StartedAt = s_Now;
+        s_Log.m_ActiveRecords = std::move(s_CurrentRecords);
+    }
+
+    else if (s_Log.m_Enabled && s_FreshTrace) {
+        for (const auto& [s_Hash, s_Previous] : s_Log.m_ActiveRecords) {
+            if (!s_CurrentRecords.contains(s_Hash)) {
+                AnimationRecord s_Ended = s_Previous;
+                s_Ended.m_Time = s_Now - s_Log.m_StartedAt;
+                s_Ended.m_Started = false;
+                s_Log.m_Records.push_back(std::move(s_Ended));
+            }
+        }
+
+        for (const auto& [s_Hash, s_Current] : s_CurrentRecords) {
+            if (!s_Log.m_ActiveRecords.contains(s_Hash)) {
+                s_Log.m_Records.push_back(s_Current);
+            }
+        }
+
+        s_Log.m_ActiveRecords = std::move(s_CurrentRecords);
+    }
+
+    if (!s_Complete) {
+        ImGui::TextUnformatted("No current animation data");
+    }
+    else if (ImGui::BeginTable(
+        "##CurrentPlayerAnimationRows",
+        4,
+        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+        ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY,
+        ImVec2(0.0f, std::max(120.0f, ImGui::GetContentRegionAvail().y * 0.45f)))) {
+        ImGui::TableSetupColumn("Node IDs");
+        ImGui::TableSetupColumn("Name");
+        ImGui::TableSetupColumn("Animation hash");
+        ImGui::TableSetupColumn("Bone contribution");
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableHeadersRow();
+
+        for (const auto& [s_Hash, s_Row] : s_Resources) {
             ImGui::TableNextRow();
 
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(s_NodeIDs.c_str());
+            ImGui::TextUnformatted(s_Row.m_NodeIDText.c_str());
 
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(s_Row.m_Name.c_str());
 
             ImGui::TableNextColumn();
-            ImGui::Text("%016llX", static_cast<unsigned long long>(s_Hash));
+            ImGui::Text("%016llX", static_cast<uint64_t>(s_Hash));
 
             ImGui::TableNextColumn();
             ImGui::Text("%.6f", s_Row.m_Contribution);
+        }
+
+        ImGui::EndTable();
+    }
+
+    if (ImGui::CollapsingHeader("Recorded animations", ImGuiTreeNodeFlags_DefaultOpen) &&
+        ImGui::BeginTable("##RecordedAnimationRows", 6,
+            ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+            ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY)) {
+        ImGui::TableSetupColumn("Time");
+        ImGui::TableSetupColumn("Event");
+        ImGui::TableSetupColumn("Node IDs");
+        ImGui::TableSetupColumn("Name");
+        ImGui::TableSetupColumn("Animation hash");
+        ImGui::TableSetupColumn("Bone contribution");
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableHeadersRow();
+
+        ImGuiListClipper s_Clipper;
+        s_Clipper.Begin(static_cast<int>(s_Log.m_Records.size()));
+
+        while (s_Clipper.Step()) {
+            for (int i = s_Clipper.DisplayStart; i < s_Clipper.DisplayEnd; ++i) {
+                const auto& s_Record = s_Log.m_Records[i];
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::Text("%.2f", s_Record.m_Time);
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(s_Record.m_Started ? "Started" : "Ended");
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(s_Record.m_NodeIDs.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(s_Record.m_Name.c_str());
+                ImGui::TableNextColumn();
+                ImGui::Text("%016llX", static_cast<uint64_t>(s_Record.m_Hash));
+                ImGui::TableNextColumn();
+                ImGui::Text("%.6f", s_Record.m_BoneContribution);
+            }
         }
 
         ImGui::EndTable();

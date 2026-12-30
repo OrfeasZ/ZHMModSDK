@@ -172,6 +172,24 @@ private:
 
     using AnimationMap = std::unordered_map<uint32_t, PlayingAnimation>;
 
+    struct AnimationRecord {
+        double m_Time;
+        bool m_Started;
+        std::string m_NodeIDs;
+        std::string m_Name;
+        uint64_t m_Hash;
+        double m_BoneContribution;
+    };
+
+    struct AnimationLog {
+        bool m_Enabled = false;
+        double m_StartedAt = 0.0;
+        std::map<uint64_t, AnimationRecord> m_ActiveRecords;
+        std::vector<AnimationRecord> m_Records;
+    };
+
+    std::unordered_map<uint64_t, AnimationLog> m_AnimationLogs;
+
     std::atomic<uint64_t> m_AnimationTraceOrder = 0;
     std::unordered_map<MR::Network*, std::vector<AnimationTraceEvent>> m_CurrentAnimationTrace;
     std::unordered_map<MR::Network*, std::vector<AnimationTraceEvent>> m_DisplayedAnimationTrace;
