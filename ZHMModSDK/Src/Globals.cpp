@@ -178,8 +178,8 @@ PATTERN_RELATIVE_GLOBAL(
 );
 
 PATTERN_RELATIVE_GLOBAL(
-    "\x48\x89\x35\x00\x00\x00\x00\x48\x85\xF6",
-    "xxx????xxx",
+    "\x48\x89\x35\x00\x00\x00\x00\x48\x85\xF6\x0F\x84",
+    "xxx????xxxxx",
     3,
     SReasoningGrid**, ActiveGrid
 );
