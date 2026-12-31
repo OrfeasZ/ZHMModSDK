@@ -582,7 +582,7 @@ void Editor::DrawTransformToolbar(const ImVec2& p_GameViewPos) {
     const auto s_SnapField = [&](const char* p_Id, double* p_Value) {
         ImGui::SetNextItemWidth(ScaledSize(48.f));
 
-        const bool s_IsChanged = ImGui::InputDouble(p_Id, p_Value, 0.0, 0.0, "%.1f");
+        const bool s_IsChanged = ImGui::InputDouble(p_Id, p_Value, 0.0, 0.0, "%.6g");
 
         ImGui::SameLine();
 
