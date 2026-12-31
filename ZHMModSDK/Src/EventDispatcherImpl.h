@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CallScope.h"
 #include "EventDispatcher.h"
 
 #include <Windows.h>
@@ -123,11 +124,11 @@ protected:
     }
 
     void LockForCall() override {
-        AcquireSRWLockShared(&m_Lock);
+        CallScope::Enter(m_Lock);
     }
 
     void UnlockForCall() override {
-        ReleaseSRWLockShared(&m_Lock);
+        CallScope::Leave(m_Lock);
     }
 
 private:
