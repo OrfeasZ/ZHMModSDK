@@ -330,6 +330,7 @@ private:
 
     void LoadResourceChunkMap();
     void PatchResourcePackageLimit();
+    void SetResourceLibAllocator();
 
 #pragma endregion
 

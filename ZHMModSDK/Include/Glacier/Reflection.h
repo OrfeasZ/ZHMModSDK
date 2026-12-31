@@ -206,6 +206,10 @@ struct STypeID {
         return m_pType;
     }
 
+    /// Whether values of this type are, or have inside them, a ZVariant, ZDynamicObject or TypeID.
+    /// These hold pointers to the game's type info, which ResourceLib would mistake for its own and crash.
+    ZHMSDK_API bool ContainsVariant() const;
+
     uint16_t m_nFlags;
     uint16_t m_nTypeNum;
     IType* m_pType;

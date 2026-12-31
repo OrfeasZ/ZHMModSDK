@@ -444,6 +444,26 @@ DEFINE_DETOUR_WITH_CONTEXT(ModSDK, void*, ZWwiseIOHookBlocking_InitPackageStream
     return HookResult<void*>(HookAction::Return(), th);
 }
 
+void ModSDK::SetResourceLibAllocator() {
+    // Game structs created by ResourceLib end up being freed by the game, so they need to come from its allocator.
+    static Allocator s_Allocator {
+        .Alloc = [](size_t p_Size, size_t p_Alignment) -> void* {
+            // ResourceLib asks for an alignment of 1 for byte buffers, but expects them to be
+            // aligned to at least the size of a pointer, like its default allocator does.
+            return (*Globals::MemoryManager)->m_pNormalAllocator->AllocateAligned(
+                p_Size, std::max(p_Alignment, sizeof(void*))
+            );
+        },
+        .Free = [](void* p_Ptr) {
+            if (p_Ptr) {
+                (*Globals::MemoryManager)->m_pNormalAllocator->Free(p_Ptr);
+            }
+        }
+    };
+
+    HM3_SetAllocator(&s_Allocator);
+}
+
 std::tuple<ZResourceIndex, ZRuntimeResourceID> ModSDK::LoadResourceFromBIN1(
     ResourceMem* p_ResourceMem, std::string_view p_MetaJson, std::function<void(ZResourcePending*)> p_Install
 ) {
@@ -587,6 +607,7 @@ bool ModSDK::LoadQnEntity(
         QnConvertedData* QnData;
         ResourceMem* TempMem;
         ResourceMem* TbluMem;
+        std::string Error = "Unknown error.";
     };
 
     SGenerateContext s_Context { s_QnData, nullptr, nullptr };
@@ -599,17 +620,25 @@ bool ModSDK::LoadQnEntity(
         [](LPVOID p_Param) -> DWORD {
             auto* s_Context = static_cast<SGenerateContext*>(p_Param);
 
-            s_Context->TempMem = HM3_GetGeneratorForResource("TEMP")->FromJsonStringToResourceMem(
-                s_Context->QnData->factory_json,
-                strlen(s_Context->QnData->factory_json),
-                false
-            );
+            try {
+                s_Context->TempMem = HM3_GetGeneratorForResource("TEMP")->FromJsonStringToResourceMem(
+                    s_Context->QnData->factory_json,
+                    strlen(s_Context->QnData->factory_json),
+                    false
+                );
 
-            s_Context->TbluMem = HM3_GetGeneratorForResource("TBLU")->FromJsonStringToResourceMem(
-                s_Context->QnData->blueprint_json,
-                strlen(s_Context->QnData->blueprint_json),
-                false
-            );
+                s_Context->TbluMem = HM3_GetGeneratorForResource("TBLU")->FromJsonStringToResourceMem(
+                    s_Context->QnData->blueprint_json,
+                    strlen(s_Context->QnData->blueprint_json),
+                    false
+                );
+            }
+            catch (const std::exception& e) {
+                s_Context->Error = e.what();
+            }
+            catch (...) {
+                s_Context->Error = "Unknown exception.";
+            }
 
             return 0;
         },
@@ -631,7 +660,16 @@ bool ModSDK::LoadQnEntity(
     free_qn_converted_data(s_QnData);
 
     if (!s_ResourceTbluMem || !s_ResourceTempMem) {
-        Logger::Error("Failed to generate editor resources.");
+        Logger::Error("Failed to generate editor resources: {}", s_Context.Error);
+
+        // One of the two may have been generated before the other one failed.
+        if (s_ResourceTempMem) {
+            HM3_GetGeneratorForResource("TEMP")->FreeResourceMem(s_ResourceTempMem);
+        }
+
+        if (s_ResourceTbluMem) {
+            HM3_GetGeneratorForResource("TBLU")->FreeResourceMem(s_ResourceTbluMem);
+        }
 
         return false;
     }
@@ -652,6 +690,14 @@ bool ModSDK::LoadQnEntity(
 
     Logger::Debug("TBLU rid = {}, index = {}", s_TbluId, s_TbluIndex.val);
 
+    // The installers return true even when they fail, but then the resource doesn't have any data.
+    // Installing the TEMP without its blueprint would crash, so we need to stop here.
+    if (!p_BlueprintFactoryOut) {
+        Logger::Error("Failed to install TBLU resource {}.", s_TbluId);
+        HM3_GetGeneratorForResource("TEMP")->FreeResourceMem(s_ResourceTempMem);
+        return false;
+    }
+
     Logger::Debug("Creating TEMP resource...");
 
     auto [s_TempIndex, s_TempId] = LoadResourceFromBIN1(
@@ -667,6 +713,11 @@ bool ModSDK::LoadQnEntity(
     });
 
     Logger::Debug("TEMP rid = {}, index = {}", s_TempId, s_TempIndex.val);
+
+    if (!p_FactoryOut) {
+        Logger::Error("Failed to install TEMP resource {}.", s_TempId);
+        return false;
+    }
 
     return true;
 }

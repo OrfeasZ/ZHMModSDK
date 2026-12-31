@@ -59,9 +59,21 @@ void ForEachEntityInTree(const ZEntityRef& p_Root, const std::function<void(ZEnt
     }
 }
 
+// Classes that crash the game however they are spawned.
 static constexpr std::string_view c_UnspawnableClasses[] = {
     // Activation reads player state that only the real hero has.
     "ZHitman5",
+    // On delete, the outfit controller is destroyed after the actor and calls back into it.
+    "ZActor",
+    // Setting the actor property from an act's behavior promoter reads a null actor.
+    "ZActorProxyEntity",
+    // Replaces the level's reasoning grid config and leaves the actor manager's grid null.
+    "ZReasoningGridConfigEntity",
+};
+
+// Classes that are only blocked in an asset that is spawned on its own. A QN entity can come with
+// the setup that these need, and it's allowed to move the player.
+static constexpr std::string_view c_UnspawnableAssetClasses[] = {
     // Activation needs a crowd set up in the scene.
     "ZCrowdEntity",
     // The ammo pickup check reads the inventory slot of every ammo action in the level, and
@@ -70,12 +82,6 @@ static constexpr std::string_view c_UnspawnableClasses[] = {
     // Move the player to the spawn point.
     "ZHeroSpawn",
     "ZHeroSpawnBypass",
-    // On delete, the outfit controller is destroyed after the actor and calls back into it.
-    "ZActor",
-    // Setting the actor property from an act's behavior promoter reads a null actor.
-    "ZActorProxyEntity",
-    // Replaces the level's reasoning grid config and leaves the actor manager's grid null.
-    "ZReasoningGridConfigEntity",
 };
 
 struct UnspawnableTemplate {
@@ -109,7 +115,7 @@ std::optional<std::string_view> FindUnspawnablePath(std::string_view p_Path) {
     return std::nullopt;
 }
 
-static std::optional<std::string_view> FindUnspawnableContent(IEntityFactory* p_Factory) {
+static std::optional<std::string_view> FindUnspawnableContent(IEntityFactory* p_Factory, const SpawnSource p_Source) {
     if (!p_Factory) {
         return std::nullopt;
     }
@@ -124,14 +130,14 @@ static std::optional<std::string_view> FindUnspawnableContent(IEntityFactory* p_
         }
 
         for (const auto s_SubFactory : s_TemplateFactory->m_pFactories) {
-            if (const auto s_Class = FindUnspawnableContent(s_SubFactory)) {
+            if (const auto s_Class = FindUnspawnableContent(s_SubFactory, p_Source)) {
                 return s_Class;
             }
         }
     }
     else if (p_Factory->IsAspectEntityFactory()) {
         for (auto& s_SubFactory : static_cast<ZAspectEntityFactory*>(p_Factory)->m_factoryResources) {
-            if (const auto s_Class = FindUnspawnableContent(s_SubFactory.GetResource())) {
+            if (const auto s_Class = FindUnspawnableContent(s_SubFactory.GetResource(), p_Source)) {
                 return s_Class;
             }
         }
@@ -143,6 +149,10 @@ static std::optional<std::string_view> FindUnspawnableContent(IEntityFactory* p_
             const std::string_view s_Class = s_Blueprint->m_pClassType->type.pszTypeName;
 
             if (std::ranges::contains(c_UnspawnableClasses, s_Class)) {
+                return s_Class;
+            }
+
+            if (p_Source == SpawnSource::Asset && std::ranges::contains(c_UnspawnableAssetClasses, s_Class)) {
                 return s_Class;
             }
         }
@@ -188,17 +198,30 @@ size_t UnregisterLookAtTriggersIf(const std::function<bool(ZEntityType**)>& p_Sh
     return s_Triggers.size();
 }
 
-bool CanSpawnTemplate(IEntityFactory* p_Factory, const std::string& p_ItemName) {
-    if (const auto s_Path = FindUnspawnablePath(p_ItemName)) {
-        Logger::Warn("[Editor] Not spawning asset {}: items in {} can't be spawned.", p_ItemName, *s_Path);
+bool CanSpawnTemplate(IEntityFactory* p_Factory, const std::string& p_ItemName, const SpawnSource p_Source) {
+    const bool s_IsAsset = p_Source == SpawnSource::Asset;
+    const std::string_view s_Kind = s_IsAsset ? "asset" : "entity";
+
+    if (!p_Factory) {
+        Logger::Warn("[Editor] Not spawning {} {}: its factory isn't loaded.", s_Kind, p_ItemName);
         return false;
     }
 
-    if (const auto s_Class = FindUnspawnableContent(p_Factory)) {
+    // Only an asset is named by its path.
+    if (s_IsAsset) {
+        if (const auto s_Path = FindUnspawnablePath(p_ItemName)) {
+            Logger::Warn("[Editor] Not spawning asset {}: items in {} can't be spawned.", p_ItemName, *s_Path);
+            return false;
+        }
+    }
+
+    if (const auto s_Class = FindUnspawnableContent(p_Factory, p_Source)) {
         Logger::Warn(
-            "[Editor] Not spawning asset {}: it contains a {}, which crashes outside of a level setup.",
+            "[Editor] Not spawning {} {}: it contains a {}, which {}.",
+            s_Kind,
             p_ItemName,
-            *s_Class
+            *s_Class,
+            s_IsAsset ? "crashes outside of a level setup" : "crashes the game"
         );
         return false;
     }
@@ -214,7 +237,7 @@ bool CanSpawnTemplate(IEntityFactory* p_Factory, const std::string& p_ItemName) 
     }
 
     if (s_Alignment == 0) {
-        Logger::Warn("[Editor] Not spawning asset {}: its blueprint has no memory layout.", p_ItemName);
+        Logger::Warn("[Editor] Not spawning {} {}: its blueprint has no memory layout.", s_Kind, p_ItemName);
         return false;
     }
 

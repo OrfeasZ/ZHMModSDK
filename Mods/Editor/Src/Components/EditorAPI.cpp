@@ -1,5 +1,8 @@
 #include <Editor.h>
+#include <cstring>
 #include <functional>
+#include <new>
+#include <set>
 
 #include "Logging.h"
 
@@ -192,19 +195,23 @@ void Editor::SpawnQnEntity(
         throw std::runtime_error("Scene is not yet loaded. Cannot spawn entities.");
     }
 
-    // If entity is already spawned, destroy it first.
-    for (const ZEntityRef s_Entity : m_SpawnedEntities | std::views::keys) {
-        if (s_Entity->GetType()->m_nEntityID == p_EntityId) {
-            DestroyEntityInternal(s_Entity, p_ClientId, ChangeMode::Commit);
-            break;
-        }
-    }
-
     TResourcePtr<ZTemplateEntityBlueprintFactory> s_BpFactory;
     TResourcePtr<ZTemplateEntityFactory> s_Factory;
 
     if (!SDK()->LoadQnEntity(p_QnJson, s_BpFactory, s_Factory)) {
         throw std::runtime_error("Failed to load entity from QN JSON.");
+    }
+
+    if (!CanSpawnTemplate(s_Factory.GetResource(), p_Name, SpawnSource::QnEntity)) {
+        throw std::runtime_error("Entity can't be spawned, because it could crash the game. See the log for the reason.");
+    }
+
+    // If entity is already spawned, destroy it. We do this last, so it's kept if the new one is rejected.
+    for (const ZEntityRef s_Entity : m_SpawnedEntities | std::views::keys) {
+        if (s_Entity->GetType()->m_nEntityID == p_EntityId) {
+            DestroyEntityInternal(s_Entity, p_ClientId, ChangeMode::Commit);
+            break;
+        }
     }
 
     ZEntityRef s_SpawnedEnt;
@@ -263,6 +270,142 @@ void Editor::SetEntityName(EntitySelector p_Selector, std::string p_Name, std::o
     }
 }
 
+// Calls p_Visit for a value, and then for all the struct members and array elements inside it.
+static void VisitValue(
+    const STypeID* p_TypeID, void* p_Data, const std::function<void(const IType*, void*)>& p_Visit
+) {
+    // Types with these flags are pointers, and the value doesn't own what they point to.
+    if (!p_TypeID || p_TypeID->m_nFlags == 2) {
+        return;
+    }
+
+    const IType* s_Type = p_TypeID->GetTypeInfo();
+
+    if (!s_Type || !s_Type->pszTypeName) {
+        return;
+    }
+
+    p_Visit(s_Type, p_Data);
+
+    if (s_Type->IsArray() || s_Type->IsFixedArray()) {
+        const auto& s_Container = reinterpret_cast<const IArrayType*>(s_Type)->containerType;
+
+        void* s_Iterator = s_Container.pVTab->begin(p_Data);
+        void* s_End = s_Container.pVTab->end(p_Data);
+
+        for (; s_Iterator != s_End; s_Iterator = s_Container.pVTab->next(p_Data, s_Iterator)) {
+            VisitValue(s_Container.elementType, s_Iterator, p_Visit);
+        }
+    }
+    else if (s_Type->IsClass() && !s_Type->IsEntity()) {
+        const auto* s_ClassType = reinterpret_cast<const IClassType*>(s_Type);
+        auto* s_Bytes = static_cast<uint8_t*>(p_Data);
+
+        for (uint16_t i = 0; i < s_ClassType->m_nBaseClasses; ++i) {
+            const SBaseClassInfo& s_BaseClass = s_ClassType->m_pBaseClasses[i];
+
+            VisitValue(s_BaseClass.m_Type, s_Bytes + s_BaseClass.m_nOffset, p_Visit);
+        }
+
+        for (uint16_t i = 0; i < s_ClassType->m_nProperties; ++i) {
+            const SPropertyInfo& s_Property = s_ClassType->m_pProperties[i].m_propertyInfo;
+
+            // The extra data is only an offset for properties without a getter.
+            if (!(s_Property.m_Flags & E_HAS_GETTER_SETTER)) {
+                VisitValue(s_Property.m_Type, s_Bytes + s_Property.m_nExtraData, p_Visit);
+            }
+        }
+    }
+}
+
+// Whether a type is a ZString, or a ZResourceID, which only consists of one.
+static bool IsStringType(const IType* p_Type) {
+    const std::string_view s_TypeName = p_Type->pszTypeName;
+
+    return s_TypeName == "ZString" || s_TypeName == "ZResourceID";
+}
+
+static ZObjectRef MakeValueFromJson(STypeID* p_TypeID, std::string_view p_JsonValue) {
+    const IType* s_Type = p_TypeID->GetTypeInfo();
+
+    void* s_Data = (*Globals::MemoryManager)->m_pNormalAllocator->AllocateAligned(
+        s_Type->m_nTypeSize,
+        s_Type->m_nTypeAlignment
+    );
+
+    // ResourceLib assigns over the existing value, so there has to be a valid one.
+    memset(s_Data, 0, s_Type->m_nTypeSize);
+
+    if (s_Type->m_pTypeFunctions->placementConstruct) {
+        s_Type->m_pTypeFunctions->placementConstruct(s_Data);
+    }
+
+    // ResourceLib can't free strings that were created by the game, so remove any that are there by default.
+    VisitValue(p_TypeID, s_Data, [](const IType* p_Type, void* p_Value) {
+        if (IsStringType(p_Type)) {
+            auto* s_String = static_cast<ZString*>(p_Value);
+
+            if (s_String->c_str()) {
+                s_String->~ZString();
+            }
+
+            new(s_String) ZString();
+        }
+        else if (p_Type->IsArray() && !p_Type->IsFixedArray()) {
+            const auto* s_ArrayType = reinterpret_cast<const IArrayType*>(p_Type);
+
+            if (s_ArrayType->containerType.pVTab->getSize(p_Value) > 0) {
+                s_ArrayType->setSize(p_Value, 0);
+            }
+        }
+    });
+
+    const bool s_Success = HM3_JsonToGameStruct(
+        s_Type->pszTypeName,
+        p_JsonValue.data(),
+        p_JsonValue.size(),
+        s_Data,
+        s_Type->m_nTypeSize
+    );
+
+    if (!s_Success) {
+        // ResourceLib can leave behind half-written arrays, which would crash if we tried to
+        // destruct them. Anything it allocated for the value is leaked instead.
+        (*Globals::MemoryManager)->m_pNormalAllocator->Free(s_Data);
+        throw std::runtime_error("Unable to convert JSON to game struct.");
+    }
+
+    // Strings created by ResourceLib don't have a null terminator or the header that the game expects before
+    // the text, so replace them with real ones. This is a set because the same string can be visited twice.
+    std::set<ZString*> s_Strings;
+
+    VisitValue(p_TypeID, s_Data, [&s_Strings](const IType* p_Type, void* p_Value) {
+        if (IsStringType(p_Type)) {
+            s_Strings.insert(static_cast<ZString*>(p_Value));
+        }
+    });
+
+    for (ZString* s_String : s_Strings) {
+        if (!s_String->IsAllocated()) {
+            continue;
+        }
+
+        const std::string s_Text(s_String->ToStringView());
+
+        HM3_GetAllocator()->Free(const_cast<char*>(s_String->c_str()));
+        new(s_String) ZString();
+
+        if (!s_Text.empty()) {
+            *s_String = ZString(s_Text);
+        }
+    }
+
+    ZObjectRef s_Value;
+    s_Value.UNSAFE_Assign(p_TypeID, s_Data);
+
+    return s_Value;
+}
+
 void Editor::SetEntityProperty(
     EntitySelector p_Selector, uint32_t p_PropertyId, std::string_view p_JsonValue,
     std::optional<std::string> p_ClientId
@@ -313,32 +456,10 @@ void Editor::SetEntityProperty(
             );
         }
         else {
-            const uint16_t s_TypeSize = s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo()->m_nTypeSize;
-            const uint16_t s_TypeAlignment = s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo()->m_nTypeAlignment;
-            const std::string s_TypeName = s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo()->pszTypeName;
-
-            void* s_Data = (*Globals::MemoryManager)->m_pNormalAllocator->AllocateAligned(
-                s_TypeSize,
-                s_TypeAlignment
+            SetPropertyValueInternal(
+                s_Entity, p_PropertyId, MakeValueFromJson(s_PropertyInfo->m_propertyInfo.m_Type, p_JsonValue),
+                std::move(p_ClientId), ChangeMode::Commit
             );
-
-            const bool s_Success = HM3_JsonToGameStruct(
-                s_TypeName.c_str(),
-                p_JsonValue.data(),
-                p_JsonValue.size(),
-                s_Data,
-                s_TypeSize
-            );
-
-            if (!s_Success) {
-                (*Globals::MemoryManager)->m_pNormalAllocator->Free(s_Data);
-                throw std::runtime_error("Unable to convert JSON to game struct.");
-            }
-
-            ZObjectRef s_DataObj;
-            s_DataObj.UNSAFE_Assign(s_PropertyInfo->m_propertyInfo.m_Type, s_Data);
-
-            SetPropertyValueInternal(s_Entity, p_PropertyId, s_DataObj, std::move(p_ClientId), ChangeMode::Commit);
         }
     }
     else {

@@ -1148,6 +1148,8 @@ void ModSDK::OnModUnloaded(const std::string& p_Name) {}
 void ModSDK::OnEngineInit() {
     Logger::Debug("Engine was initialized.");
 
+    SetResourceLibAllocator();
+
     if (m_EnableSentry.value_or(false)) {
         // Re-install here to overwrite any exception handlers the game might have set.
         sentry_reinstall_backend();

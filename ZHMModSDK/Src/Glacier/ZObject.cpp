@@ -1,10 +1,57 @@
 #include <Glacier/ZObject.h>
 
 #include <nlohmann/json.hpp>
+#include <unordered_set>
 
 #include <ResourceLib_HM3.h>
 
 #include "Functions.h"
+
+// Types can contain themselves through arrays, so we keep track of the ones we've already checked.
+static bool ContainsVariantImpl(const STypeID* p_TypeID, std::unordered_set<const IType*>& p_CheckedTypes) {
+    const IType* s_Type = p_TypeID ? p_TypeID->GetTypeInfo() : nullptr;
+
+    if (!s_Type || !s_Type->pszTypeName || !p_CheckedTypes.insert(s_Type).second) {
+        return false;
+    }
+
+    const std::string_view s_TypeName = s_Type->pszTypeName;
+
+    if (s_TypeName == "ZVariant" || s_TypeName == "ZDynamicObject" || s_TypeName == "TypeID") {
+        return true;
+    }
+
+    if (s_Type->IsArray() || s_Type->IsFixedArray()) {
+        return ContainsVariantImpl(
+            reinterpret_cast<const IArrayType*>(s_Type)->containerType.elementType, p_CheckedTypes
+        );
+    }
+
+    if (!s_Type->IsClass() || s_Type->IsEntity()) {
+        return false;
+    }
+
+    const auto* s_ClassType = reinterpret_cast<const IClassType*>(s_Type);
+
+    for (uint16_t i = 0; i < s_ClassType->m_nBaseClasses; ++i) {
+        if (ContainsVariantImpl(s_ClassType->m_pBaseClasses[i].m_Type, p_CheckedTypes)) {
+            return true;
+        }
+    }
+
+    for (uint16_t i = 0; i < s_ClassType->m_nProperties; ++i) {
+        if (ContainsVariantImpl(s_ClassType->m_pProperties[i].m_propertyInfo.m_Type, p_CheckedTypes)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool STypeID::ContainsVariant() const {
+    std::unordered_set<const IType*> s_CheckedTypes;
+    return ContainsVariantImpl(this, s_CheckedTypes);
+}
 
 STypeID* ZObjectRef::GetVoidType() {
     if (!Globals::TypeRegistry || !*Globals::TypeRegistry) {
@@ -291,7 +338,8 @@ namespace {
 
         const auto* s_TypeID = p_Object.GetTypeID();
 
-        if (!s_TypeID || s_TypeID->m_nTypeNum == 1 || p_Object.IsEmpty()) {
+        // Types with these flags are pointers, but their type info is for what they point to.
+        if (!s_TypeID || s_TypeID->m_nTypeNum == 1 || s_TypeID->m_nFlags == 2 || p_Object.IsEmpty()) {
             return nullptr;
         }
 
@@ -359,6 +407,16 @@ namespace {
             return ToStdString(s_RepositoryID->ToString());
         }
 
+        const std::string_view s_TypeName = s_TypeInfo->pszTypeName;
+
+        if (s_TypeName == "ZVariant" || s_TypeName == "ZDynamicObject") {
+            return ToJsonValue(*static_cast<const ZDynamicObject*>(p_Object.GetData()));
+        }
+
+        if (s_TypeID->ContainsVariant()) {
+            return nullptr;
+        }
+
         return GameStructToJson(
             s_TypeInfo,
             p_Object.GetData()
@@ -367,7 +425,8 @@ namespace {
 }
 
 ZString ZDynamicObject::ToJson() const {
-    const std::string s_Json = ToJsonValue(*this).dump();
+    // Replace invalid UTF-8 in strings, since it throws by default.
+    const std::string s_Json = ToJsonValue(*this).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 
     return ZString::AllocateFromCStr(s_Json.c_str());
 }

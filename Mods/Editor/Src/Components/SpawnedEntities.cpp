@@ -146,7 +146,7 @@ void Editor::SpawnAssetItem(const PendingAssetSpawn& p_Spawn) {
     const auto s_Factory = p_Spawn.Factory.GetResource();
     const std::string s_ItemName = fmt::format("{} ({})", s_Request.Path, s_Request.ResourceId);
 
-    if (!CanSpawnTemplate(s_Factory, s_ItemName)) {
+    if (!CanSpawnTemplate(s_Factory, s_ItemName, SpawnSource::Asset)) {
         return;
     }
 

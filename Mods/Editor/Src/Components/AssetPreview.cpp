@@ -386,7 +386,7 @@ bool AssetPreview::SpawnPreview(IEntityFactory* p_Factory, const std::string& p_
         return false;
     }
 
-    if (!CanSpawnTemplate(p_Factory, p_ItemName)) {
+    if (!CanSpawnTemplate(p_Factory, p_ItemName, SpawnSource::Asset)) {
         return false;
     }
 

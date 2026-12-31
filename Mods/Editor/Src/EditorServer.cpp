@@ -1022,11 +1022,24 @@ void EditorServer::WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SP
             s_Data, reinterpret_cast<void*>(s_PropertyAddress)
         );
 
+    if (s_PropertyInfo->m_propertyInfo.m_Type->ContainsVariant()) {
+        // ResourceLib would crash trying to read this, so use the SDK's serializer. The object frees the data.
+        ZDynamicObject s_Value;
+        s_Value.UNSAFE_Assign(s_PropertyInfo->m_propertyInfo.m_Type, s_Data);
+
+        p_Stream << s_Value.ToJson() << "}";
+        return;
+    }
+
     if (s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo() &&
         s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo()->IsEntity()) {
-        auto* s_EntityData = reinterpret_cast<TEntityRef<ZEntityImpl>*>(s_Data);
+        const auto s_EntityRef = *static_cast<ZEntityRef*>(s_Data);
 
-        if (!s_EntityData || !*s_EntityData) {
+        // A TEntityRef also has an interface pointer after the entity, but a plain ZEntityRef doesn't.
+        const bool s_IsInterfaceMissing = s_TypeSize >= sizeof(TEntityRef<void>)
+            && !static_cast<TEntityRef<void>*>(s_Data)->m_pInterfaceRef;
+
+        if (!s_EntityRef || s_IsInterfaceMissing) {
             s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo()->m_pTypeFunctions->destruct(s_Data);
             (*Globals::MemoryManager)->m_pNormalAllocator->Free(s_Data);
             p_Stream << "null" << "}";
@@ -1034,13 +1047,13 @@ void EditorServer::WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SP
         }
 
         p_Stream << "{" << write_json("id") << ":" << write_json(
-            std::format("{:016x}", s_EntityData->m_entityRef->GetType()->m_nEntityID)
+            std::format("{:016x}", s_EntityRef->GetType()->m_nEntityID)
         ) << ",";
 
-        const auto s_Factory = GetDefiningBlueprintFactory(s_EntityData->m_entityRef);
+        const auto s_Factory = GetDefiningBlueprintFactory(s_EntityRef);
 
         if (s_Factory) {
-            const auto s_EntityId = s_EntityData->m_entityRef->GetType()->m_nEntityID;
+            const auto s_EntityId = s_EntityRef->GetType()->m_nEntityID;
 
             if (const auto s_SubEntity = FindTemplateSubEntity(s_Factory, s_EntityId)) {
                 p_Stream << write_json("name") << ":" << write_json(s_SubEntity->Name()) << ",";
@@ -1058,7 +1071,7 @@ void EditorServer::WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SP
         }
 
         // Write type and interfaces.
-        auto s_Interfaces = (*s_EntityData->m_entityRef->GetType()->m_pInterfaceData);
+        auto s_Interfaces = (*s_EntityRef->GetType()->m_pInterfaceData);
 
         p_Stream << write_json("type") << ":" << write_json(s_Interfaces[0].m_Type->GetTypeInfo()->pszTypeName) << "}}";
 
@@ -1098,6 +1111,9 @@ void EditorServer::WriteProperty(std::ostream& p_Stream, ZEntityRef p_Entity, SP
                     p_Stream << "null";
                 }
             }
+
+            s_PropertyInfo->m_propertyInfo.m_Type->GetTypeInfo()->m_pTypeFunctions->destruct(s_Data);
+            (*Globals::MemoryManager)->m_pNormalAllocator->Free(s_Data);
 
             p_Stream << "]}";
         }
