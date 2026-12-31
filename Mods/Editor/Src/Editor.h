@@ -17,6 +17,7 @@
 
 #include <DirectXTex.h>
 
+#include "Components/VertexBufferCopy.h"
 #include "Glacier/ZEntity.h"
 #include "Glacier/ZInput.h"
 #include "Glacier/ZFreeCamera.h"
@@ -63,6 +64,7 @@ public:
     void SetEntityTransform(
         EntitySelector p_Selector, SMatrix p_Transform, bool p_Relative, std::optional<std::string> p_ClientId
     );
+    void SetBodyPartVertices(EntitySelector p_Selector, uint32_t p_Primitive, std::vector<MeshVertex> p_Vertices);
     void SpawnQnEntity(
         const std::string& p_QnJson, uint64_t p_EntityId, std::string p_Name, std::optional<std::string> p_ClientId
     );
@@ -76,6 +78,7 @@ public:
     void SignalEntityPin(EntitySelector p_Selector, uint32_t p_PinId, bool p_Output);
     void LockEntityTree() { m_CachedEntityTreeMutex.lock_shared(); }
     std::shared_ptr<EntityTreeNode> GetEntityTree() { return m_CachedEntityTree; }
+    ZEntityRef GetSelectedEntity() const { return m_SelectedEntity; }
     bool IsSpecialEntityTreeNode(ZEntityRef p_Entity) const;
     void UnlockEntityTree() { m_CachedEntityTreeMutex.unlock_shared(); }
     std::string GetEntityName(ZEntityRef p_Entity, bool p_WithID = true);
@@ -83,6 +86,21 @@ public:
     void RebuildEntityTree();
     static QneTransform MatrixToQneTransform(const SMatrix& p_Matrix);
     static int32_t GetEnumValue(const IEnumType* p_Type, const void* p_Data);
+
+    struct BodyPart {
+        ZRenderPrimitiveResource* Mesh;
+        ZRuntimeResourceID MeshId;
+        ZSpatialEntity* Outfit;
+    };
+
+    static std::optional<BodyPart> GetBodyPart(ZEntityRef p_Entity);
+    SMatrix GetBodyPartLocalTransform(const BodyPart& p_BodyPart) const;
+    SMatrix GetBodyPartWorldTransform(const BodyPart& p_BodyPart) const;
+    float4 GetBodyPartCenter(const BodyPart& p_BodyPart) const;
+
+    // The scale of an outfit part has its own property for clients, as it does for other meshes.
+    static SMatrix WithoutScale(SMatrix p_Transform);
+
     static void SetEnumValue(const IEnumType* p_Type, void* p_Data, int32_t p_Value);
 
     void QueueTask(std::function<void()> p_Task);
@@ -162,6 +180,7 @@ private:
         HistoryTarget Target;
         SMatrix OldTransform;
         SMatrix NewTransform;
+        bool IsRelative = false;
     };
 
     struct NameHistoryEntry {
@@ -492,6 +511,23 @@ private:
         ZEntityRef p_Entity, SMatrix p_Transform, bool p_Relative, std::optional<std::string> p_ClientId,
         ChangeMode p_Mode = ChangeMode::Commit
     );
+    struct ChangedMesh;
+    const ChangedMesh* FindChangedMesh(const ZRenderPrimitiveResource* p_Mesh) const;
+    bool ReadOriginalVertices(ChangedMesh& p_Changed);
+    void WriteVertices(ChangedMesh& p_Changed);
+    ChangedMesh& GetOrAddChangedMesh(const BodyPart& p_BodyPart);
+    void ApplyMeshChanges(ChangedMesh& p_Changed);
+    bool SetBodyPartLocalTransform(const BodyPart& p_BodyPart, const SMatrix& p_Transform);
+    bool SetBodyPartProperty(
+        ZEntityRef p_Entity, uint32_t p_PropertyId, std::string_view p_JsonValue,
+        const std::optional<std::string>& p_ClientId
+    );
+    void ResetBodyParts();
+    void SetBodyPartTransformInternal(
+        ZEntityRef p_Entity, const BodyPart& p_BodyPart, const SMatrix& p_Transform, bool p_Relative,
+        std::optional<std::string> p_ClientId, ChangeMode p_Mode
+    );
+
     void SetEntityTransformInternal(
         ZEntityRef p_Entity, SMatrix p_Transform, bool p_Relative, std::optional<std::string> p_ClientId,
         ChangeMode p_Mode
@@ -1168,6 +1204,42 @@ private:
     static constexpr const char* c_EntityPropertiesWindowName = ICON_MD_TUNE " Entity properties";
     static constexpr const char* c_AssetBrowserWindowName = ICON_MD_LIBRARY_BOOKS " Asset browser";
     bool m_UseLocalTransforms = false;
+
+    struct VertexStream {
+        uint32_t Slot = 0;
+        uint32_t Stride = 0;
+        std::optional<uint32_t> PositionOffset;
+        std::optional<uint32_t> NormalOffset;
+        std::optional<uint32_t> TangentOffset;
+        std::optional<uint32_t> BinormalOffset;
+        std::vector<uint8_t> Original;
+    };
+
+    struct ChangedPrimitive {
+        const IRenderPrimitive* Primitive = nullptr;
+        uint16_t BufferDataIndex = 0;
+        float4 OriginalScale;
+        float4 OriginalBias;
+        float4 Scale;
+        std::vector<VertexStream> Streams;
+
+        // The vertices that another program moved.
+        std::vector<MeshVertex> Vertices;
+
+        // Whether the game's buffers hold other vertices than the game's files.
+        bool IsRewritten = false;
+    };
+
+    // The mesh of an outfit part that was moved, rotated, scaled or reshaped.
+    struct ChangedMesh {
+        SMatrix Transform;
+        bool HasVertices = false;
+        std::vector<ChangedPrimitive> Primitives;
+    };
+
+    mutable std::mutex m_ChangedMeshesMutex;
+    std::unordered_map<const ZRenderPrimitiveResource*, ChangedMesh> m_ChangedMeshes;
+    VertexBufferCopy m_VertexBufferCopy;
     bool m_ShowEntityIds = true;
 
     float m_EntityTreeNameScroll = 0.f;

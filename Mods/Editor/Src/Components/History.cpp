@@ -200,8 +200,8 @@ bool Editor::ApplyHistoryEntry(const HistoryEntry& p_Entry, const bool p_IsUndo)
         }
 
         SetEntityTransformInternal(
-            s_Entity, p_IsUndo ? s_Change->OldTransform : s_Change->NewTransform, false, std::nullopt,
-            ChangeMode::Revert
+            s_Entity, p_IsUndo ? s_Change->OldTransform : s_Change->NewTransform, s_Change->IsRelative,
+            std::nullopt, ChangeMode::Revert
         );
         return true;
     }

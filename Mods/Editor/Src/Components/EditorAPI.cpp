@@ -272,6 +272,10 @@ void Editor::SetEntityProperty(
         auto s_Property = s_EntityType->FindProperty(p_PropertyId);
 
         if (!s_Property) {
+            if (SetBodyPartProperty(s_Entity, p_PropertyId, p_JsonValue, p_ClientId)) {
+                return;
+            }
+
             throw std::runtime_error("Could not find property for the given ID.");
         }
 

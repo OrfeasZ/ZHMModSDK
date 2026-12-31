@@ -1487,6 +1487,7 @@ DEFINE_PLUGIN_DETOUR(Editor, void, OnClearScene, ZEntitySceneContext* th, bool p
     }
 
     m_ShouldResetEdits = true;
+    ResetBodyParts();
 
     {
         std::scoped_lock s_Lock(m_EntityDestructionMutex);

@@ -28,13 +28,7 @@ static SMatrix ToLocalTransform(ZEntityRef p_Entity, const ZSpatialEntity* p_Spa
         s_ParentTrans = p_Entity.GetOwningEntity().QueryInterface<ZSpatialEntity>()->GetObjectToWorldMatrix();
     }
 
-    const auto s_ParentTransInv = s_ParentTrans.Inverse();
-
-    auto s_LocalTrans = s_ParentTransInv * p_World;
-    s_LocalTrans.Trans = p_World.Trans - s_ParentTrans.Trans;
-    s_LocalTrans.Trans.w = 1.f;
-
-    return s_LocalTrans;
+    return p_World * s_ParentTrans.Inverse();
 }
 
 void Editor::DrawEntityPropertiesWindow() {
@@ -81,7 +75,25 @@ void Editor::DrawEntityPropertiesWindow() {
             DrawEntityTransform(m_UseLocalTransforms ? ToLocalTransform(s_SelectedEntity, s_Spatial, s_World) : s_World);
         }
 
+        const auto s_BodyPart = GetBodyPart(s_SelectedEntity);
+
+        if (s_BodyPart) {
+            DrawEntityTransform(
+                m_UseLocalTransforms ? GetBodyPartLocalTransform(*s_BodyPart) : GetBodyPartWorldTransform(*s_BodyPart)
+            );
+        }
+
         ImGui::PopStyleVar();
+
+        if (s_BodyPart) {
+            BeginPanelPadding("##BodyPart");
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextColored(
+                c_MutedTextColor, "Use the gizmo to move, rotate or scale this outfit part. Everyone who wears it is affected."
+            );
+            ImGui::PopTextWrapPos();
+            EndPanelPadding();
+        }
 
         if (const auto s_CameraEntity = s_SelectedEntity.QueryInterface<ZCameraEntity>()) {
             BeginPanelPadding("##CameraToggle");
