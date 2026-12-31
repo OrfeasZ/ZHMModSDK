@@ -271,7 +271,7 @@ protected:
 
 public:
     void Remove() override {
-        AcquireSRWLockExclusive(&m_Lock);
+        CallScope::AcquireExclusive(m_Lock);
 
         m_Detours.clear();
         m_Detours.push_back(nullptr);
@@ -289,7 +289,7 @@ public:
     }
 
     void RemoveDetoursWithContext(void* p_Context) override {
-        AcquireSRWLockExclusive(&m_Lock);
+        CallScope::AcquireExclusive(m_Lock);
 
         for (auto it = m_Detours.begin(); it != m_Detours.end();) {
             if (*it == nullptr) {
@@ -310,7 +310,7 @@ public:
     }
 
     void RemoveAllDetours() override {
-        AcquireSRWLockExclusive(&m_Lock);
+        CallScope::AcquireExclusive(m_Lock);
 
         for (auto it = m_Detours.begin(); it != m_Detours.end(); ++it)
             delete*it;
@@ -334,7 +334,7 @@ protected:
         s_Detour->DetourFunc = p_Detour;
         s_Detour->Context = p_Context;
 
-        AcquireSRWLockExclusive(&m_Lock);
+        CallScope::AcquireExclusive(m_Lock);
 
         m_Detours.insert(m_Detours.end() - 1, s_Detour);
 
@@ -342,7 +342,7 @@ protected:
     }
 
     void RemoveDetourInternal(void* p_Detour) override {
-        AcquireSRWLockExclusive(&m_Lock);
+        CallScope::AcquireExclusive(m_Lock);
 
         for (auto it = m_Detours.begin(); it != m_Detours.end();) {
             if (*it == nullptr) {

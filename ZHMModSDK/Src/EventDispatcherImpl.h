@@ -52,7 +52,7 @@ public:
     }
 
     ~EventDispatcherImpl() override {
-        AcquireSRWLockExclusive(&m_Lock);
+        CallScope::AcquireExclusive(m_Lock);
         m_Listeners.clear();
         ReleaseSRWLockExclusive(&m_Lock);
 
@@ -60,7 +60,7 @@ public:
     }
 
     void RemoveListenersWithContext(void* p_Context) override {
-        AcquireSRWLockExclusive(&m_Lock);
+        CallScope::AcquireExclusive(m_Lock);
 
         for (auto it = m_Listeners.begin(); it != m_Listeners.end();) {
             if (*it == nullptr) {
@@ -87,7 +87,7 @@ protected:
         // performance wouldn't be very great.
         RemoveListenerInternal(p_Listener);
 
-        AcquireSRWLockExclusive(&m_Lock);
+        CallScope::AcquireExclusive(m_Lock);
 
         auto* s_Registration = new EventDispatcherBase::EventListenerRegistration();
         s_Registration->Listener = p_Listener;
@@ -99,7 +99,7 @@ protected:
     }
 
     void RemoveListenerInternal(void* p_Listener) override {
-        AcquireSRWLockExclusive(&m_Lock);
+        CallScope::AcquireExclusive(m_Lock);
 
         for (auto it = m_Listeners.begin(); it != m_Listeners.end();) {
             if (*it == nullptr) {

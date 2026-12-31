@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <Windows.h>
+#include "CallScope.h"
 #include "ModSettings.h"
 
 class IPluginInterface;
@@ -49,7 +50,7 @@ public:
     }
 
     void Lock() {
-        m_Mutex.lock();
+        CallScope::AcquireExclusive([this] { return m_Mutex.try_lock(); });
     }
 
     void Unlock() {
