@@ -202,7 +202,7 @@ void Editor::SpawnQnEntity(
         throw std::runtime_error("Failed to load entity from QN JSON.");
     }
 
-    if (!CanSpawnTemplate(s_Factory.GetResource(), p_Name)) {
+    if (!CanSpawnTemplate(s_Factory.GetResource(), p_Name, SpawnSource::QnEntity)) {
         throw std::runtime_error("Entity can't be spawned, because it could crash the game. See the log for the reason.");
     }
 
