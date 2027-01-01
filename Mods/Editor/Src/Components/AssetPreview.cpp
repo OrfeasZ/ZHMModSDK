@@ -347,12 +347,16 @@ void AssetPreview::Destroy() {
         return;
     }
 
+    // The UI may still be drawing the RT after the game releases it.
+    ScopedD3DRef<ID3D12Resource> s_RTResource;
+    s_RTResource = GetRTResource();
+    SDK()->DestroyImGuiTexture(s_RTResource, m_RTTexture);
+
     StopForceRenderingRT();
     m_KeyLight = {};
     m_FillLight = {};
     m_Camera = {};
     m_RT = {};
-    SDK()->DestroyImGuiTextureSRV(m_RTTexture);
     Functions::ZEntityManager_DeleteEntity->Call(Globals::EntityManager, m_Rig, {});
     m_Rig = {};
     m_RigFactory.reset();

@@ -87,6 +87,7 @@ Editor::Editor() : m_AssetBrowser(*this) {
 
 Editor::~Editor() {
     DestroyPreviewRig();
+    ClearBoxReflectionPreview();
 
     const ZMemberDelegate<Editor, void(const SGameUpdateEvent&)> s_Delegate(this, &Editor::OnFrameUpdate);
     Globals::GameLoopManager->UnregisterFrameUpdate(s_Delegate, 1, EUpdateMode::eUpdateAlways);
