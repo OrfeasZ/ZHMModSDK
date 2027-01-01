@@ -185,7 +185,7 @@ void Assets::OnDrawUI(bool p_HasFocus) {
                 for (size_t i = 0; i < s_GlobalOutfitKit.m_pInterfaceRef->m_aCharSets.size(); ++i) {
                     const bool s_IsSelected = s_CurrentCharacterSetIndex == i;
 
-                    if (ImGui::Selectable(std::to_string(s_CurrentCharacterSetIndex).data(), s_IsSelected)) {
+                    if (ImGui::Selectable(std::to_string(i).data(), s_IsSelected)) {
                         s_CurrentCharacterSetIndex = i;
                     }
                 }
