@@ -46,6 +46,7 @@ public:
     void Update(float p_DeltaSeconds);
     void OnClearScene();
     void OnPlanningPageOpened();
+    bool TryDestroyPreviewRig();
 
     void LoadFactory(const ZRuntimeResourceID& p_ResourceId, TResourcePtr<IEntityFactory>& p_Factory);
     static EResourceStatus GetFactoryStatus(const TResourcePtr<IEntityFactory>& p_Factory);
@@ -108,6 +109,7 @@ private:
     void UpdateSettling(bool p_Reframed);
     void StartCapture(const ZRuntimeResourceID& p_ResourceId, bool p_IsHover);
     void AbortCapture();
+    bool CanDestroyPreview();
     void DestroyPreview();
     std::string GetItemPath(const ZRuntimeResourceID& p_ResourceId);
 

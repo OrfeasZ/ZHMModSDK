@@ -86,6 +86,8 @@ Editor::Editor() : m_AssetBrowser(*this) {
 }
 
 Editor::~Editor() {
+    DestroyPreviewRig();
+
     const ZMemberDelegate<Editor, void(const SGameUpdateEvent&)> s_Delegate(this, &Editor::OnFrameUpdate);
     Globals::GameLoopManager->UnregisterFrameUpdate(s_Delegate, 1, EUpdateMode::eUpdateAlways);
 
@@ -97,6 +99,22 @@ Editor::~Editor() {
         Globals::Selections->clear();
         free(m_SelectionForFreeCameraEditorStyleEntity);
         m_SelectionForFreeCameraEditorStyleEntity = nullptr;
+    }
+}
+
+// The rig lives in the game's scene and uses resources that are released with the asset browser, so the game would
+// keep rendering with a broken camera. Only the update thread can safely delete it.
+void Editor::DestroyPreviewRig() {
+    if (m_UpdateThreadId == std::this_thread::get_id()) {
+        m_AssetBrowser.OnClearScene();
+        return;
+    }
+
+    m_IsUnloading = true;
+
+    // There are no more updates when the game is shutting down.
+    if (!m_PreviewRigDestroyedSignal.try_acquire_for(std::chrono::seconds(1))) {
+        Logger::Warn("[Editor] Could not destroy the asset preview rig before unloading.");
     }
 }
 
@@ -813,6 +831,15 @@ void Editor::DrawSettingsWindow(const bool p_HasFocus) {
 }
 
 void Editor::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
+    if (m_IsUnloading) {
+        if (!m_IsPreviewRigDestroyed && m_AssetBrowser.TryDestroyPreviewRig()) {
+            m_IsPreviewRigDestroyed = true;
+            m_PreviewRigDestroyedSignal.release();
+        }
+
+        return;
+    }
+
     ProcessTasks();
     if (m_TrackCamActive) {
         if (!*Globals::ApplicationEngineWin32)
