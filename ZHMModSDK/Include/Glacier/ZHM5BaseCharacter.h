@@ -109,5 +109,7 @@ public:
     TEntityRef<IMorphemeEntity> m_pMorphemeEntity; // 0x88
     PAD(0x30); // 0x98
     TEntityRef<ZLinkedEntity> m_pGeomLinkedEntityInterface; // 0xC8
-    PAD(0x208); // 0xD8
+    PAD(0xC8); // 0xD8
+    ZMorphemeNetworkInstance* m_pMorphemeNetwork; //0x1A0
+    PAD(0x138); // 0x1A8
 };

@@ -36,6 +36,16 @@ void DebugMod::Init() {
     Hooks::ZEntitySceneContext_ClearScene->AddDetour(this, &DebugMod::OnClearScene);
 
     Hooks::ZPFObstacleEntity_UpdateObstacle->AddDetour(this, &DebugMod::ZPFObstacleEntity_UpdateObstacle);
+
+    Hooks::ZNodeAnimIOI_TransformTask_sampleAnimSource->AddDetour(
+        this,
+        &DebugMod::ZNodeAnimIOI_TransformTask_sampleAnimSource
+    );
+    Hooks::MR_NodeBlendBase_TransformTask_Run->AddDetour(this, &DebugMod::MR_NodeBlendBase_TransformTask_Run);
+    Hooks::ZMorphemeNetworkInstance_UpdateNetworkFull->AddDetour(
+        this,
+        &DebugMod::ZMorphemeNetworkInstance_UpdateNetworkFull
+    );
 }
 
 void DebugMod::OnEngineInitialized() {
@@ -53,11 +63,16 @@ void DebugMod::OnDrawMenu() {
     if (ImGui::Button(ICON_MD_PLACE " POSITIONS")) {
         m_ShowPositionsWindow = !m_ShowPositionsWindow;
     }
+
+    if (ImGui::Button(ICON_MD_PLAY_ARROW " ANIMATIONS")) {
+        m_ShowAnimationsWindow = !m_ShowAnimationsWindow;
+    }
 }
 
 void DebugMod::OnDrawUI(bool p_HasFocus) {
     DrawOptions(p_HasFocus);
     DrawPositionBox(p_HasFocus);
+    DrawAnimationsWindow();
 }
 
 void DebugMod::DrawOptions(const bool p_HasFocus) {
@@ -1439,7 +1454,7 @@ const char* DebugMod::CompiledBehaviorTypeToString(ECompiledBehaviorType p_Type)
 }
 
 DEFINE_PLUGIN_DETOUR(DebugMod, bool, OnLoadScene, ZEntitySceneContext* th, SSceneInitParameters&) {
-    return HookResult<bool>(HookAction::Continue());
+    return { HookAction::Continue() };
 }
 
 DEFINE_PLUGIN_DETOUR(DebugMod, void, OnClearScene, ZEntitySceneContext* th, bool p_FullyUnloadScene) {
@@ -1466,7 +1481,15 @@ DEFINE_PLUGIN_DETOUR(DebugMod, void, OnClearScene, ZEntitySceneContext* th, bool
     m_NavMeshConnectivityLines.clear();
     m_ObstacleToEntityID.clear();
 
-    return HookResult<void>(HookAction::Continue());
+    {
+        std::scoped_lock s_Lock(m_AnimationsMutex);
+        m_CurrentAnimations.clear();
+        m_DisplayedAnimations.clear();
+        m_CurrentAnimationTrace.clear();
+        m_DisplayedAnimationTrace.clear();
+    }
+
+    return { HookAction::Continue() };
 }
 
 DEFINE_PLUGIN_DETOUR(
@@ -1477,7 +1500,7 @@ DEFINE_PLUGIN_DETOUR(
 
     m_ObstacleToEntityID[th->m_obstacle.m_internal.GetTarget()] = th->GetType()->m_nEntityID;
 
-    return HookResult<void>(HookAction::Return());
+    return { HookAction::Return() };
 }
 
 DEFINE_ZHM_PLUGIN(DebugMod);

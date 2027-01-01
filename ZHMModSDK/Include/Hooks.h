@@ -12,6 +12,7 @@
 #include <Glacier/ZLevelManager.h>
 #include <Glacier/ZResource.h>
 #include <Glacier/ZInventory.h>
+#include <Glacier/ZMorpheme.h>
 #include <Glacier/SSaveGameMetaData.h>
 #include <Glacier/ZMenuStructureNode.h>
 
@@ -433,4 +434,15 @@ public:
     static Hook<void(ZDialogEventEntity* th, const SAudioMarkerData& data)>* ZDialogEventEntity_OnWavFilenameMarker;
 
     static Hook<void(ZDialogEventPlayer* th, const SAudioMarkerData& data)>* ZDialogEventPlayer_OnMarker;
+
+    static Hook<void(ZNodeAnimIOI::TransformTask* th, MR::Network* network, NMP::DataBuffer* outputBuffer)>*
+        ZNodeAnimIOI_TransformTask_sampleAnimSource;
+
+    static Hook<NMP::DataBuffer* (
+        MR::NodeBlendBase::TransformTask*, MR::Network*
+        )>* MR_NodeBlendBase_TransformTask_Run;
+
+    static Hook<void(
+        ZMorphemeNetworkInstance* th, float fDeltaTime, bool bIsOnMainThread, bool bPrintDebug
+        )>* ZMorphemeNetworkInstance_UpdateNetworkFull;
 };

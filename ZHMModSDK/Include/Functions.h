@@ -12,6 +12,7 @@
 #include "Glacier/ZInventory.h"
 #include "Glacier/EDynamicEntityType.h"
 #include "Glacier/ZScaleform.h"
+#include "Glacier/ZMorpheme.h"
 
 class ZHitman5;
 class ZActor;
@@ -508,4 +509,8 @@ public:
         Scaleform::UPInt startPos,
         Scaleform::UPInt endPos
         )>* Scaleform_Render_Text_DocView_SetParagraphFormat;
+
+    static EngineFunction<MR::IAnimSource* (
+        MR::NetworkDef* pNetworkDef, IVariationInstance* pVariationInstance, uint32 nNodeID
+        )>* ZMorphemeNetworkDef_GetAnimSource;
 };
