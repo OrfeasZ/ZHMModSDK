@@ -370,6 +370,7 @@ private:
     bool m_UseGameCursor = true;
 
     std::unordered_map<ZRuntimeResourceID, TArray<uint32_t>> m_ResourceIdToChunkMap;
+    std::mutex m_ResourceIdToChunkMapMutex;
     std::unordered_map<uint32_t, size_t> m_ChunkIndexToResourcePackageCount;
     std::vector<SCodePatch> m_WwiseDestructorPatches;
     std::atomic<bool> m_IsResourcePackageLimitRaised = false;
