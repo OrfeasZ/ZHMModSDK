@@ -6,6 +6,7 @@
 
 #include "Functions.h"
 #include "ModLoader.h"
+#include "CallScope.h"
 #include "Globals.h"
 #include "HookImpl.h"
 #include "Hooks.h"
@@ -704,22 +705,42 @@ bool ModSDK::CheckForUpdates() const {
 void ModSDK::OnConsoleCommand(void* p_Context, TArray<ZString>& p_Args) {
     if (p_Args.size() == 1) {
         if (p_Args[0] == "unloadall") {
-            ModSDK::GetInstance()->GetModLoader()->UnloadAllMods();
+            CallScope::RunOutside(
+                [] {
+                    ModSDK::GetInstance()->GetModLoader()->UnloadAllMods();
+                }
+            );
         }
         else if (p_Args[0] == "reloadall") {
-            ModSDK::GetInstance()->GetModLoader()->ReloadAllMods();
+            CallScope::RunOutside(
+                [] {
+                    ModSDK::GetInstance()->GetModLoader()->ReloadAllMods();
+                }
+            );
         }
     }
 
     if (p_Args.size() == 2) {
         if (p_Args[0] == "load") {
-            ModSDK::GetInstance()->GetModLoader()->LoadMod(p_Args[1].c_str(), true);
+            CallScope::RunOutside(
+                [s_Name = std::string(p_Args[1].c_str())] {
+                    ModSDK::GetInstance()->GetModLoader()->LoadMod(s_Name, true);
+                }
+            );
         }
         else if (p_Args[0] == "unload") {
-            ModSDK::GetInstance()->GetModLoader()->UnloadMod(p_Args[1].c_str());
+            CallScope::RunOutside(
+                [s_Name = std::string(p_Args[1].c_str())] {
+                    ModSDK::GetInstance()->GetModLoader()->UnloadMod(s_Name);
+                }
+            );
         }
         else if (p_Args[0] == "reload") {
-            ModSDK::GetInstance()->GetModLoader()->ReloadMod(p_Args[1].c_str());
+            CallScope::RunOutside(
+                [s_Name = std::string(p_Args[1].c_str())] {
+                    ModSDK::GetInstance()->GetModLoader()->ReloadMod(s_Name);
+                }
+            );
         }
         else if (p_Args[0] == "config") {
             ZConfigCommand* s_ConfigCommand = ZConfigCommand::Get(p_Args[1]);

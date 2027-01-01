@@ -243,7 +243,8 @@ void ModLoader::LoadMod(const std::string& p_Name, bool p_LiveLoad) {
     IPluginInterface* s_PluginInterface;
 
     {
-        std::unique_lock s_Lock(m_Mutex);
+        Lock();
+        std::unique_lock s_Lock(m_Mutex, std::adopt_lock);
 
         if (m_LoadedMods.contains(s_Name)) {
             Logger::Warn("A mod with the same name ({}) is already loaded. Skipping.", p_Name);
@@ -331,34 +332,44 @@ void ModLoader::LoadMod(const std::string& p_Name, bool p_LiveLoad) {
 }
 
 void ModLoader::UnloadMod(const std::string& p_Name) {
-    std::unique_lock s_Lock(m_Mutex);
-
     const std::string s_Name = Util::StringUtils::ToLowerCase(p_Name);
+    LoadedMod s_Mod;
 
-    auto s_ModMapIt = m_LoadedMods.find(s_Name);
+    {
+        Lock();
+        std::unique_lock s_Lock(m_Mutex, std::adopt_lock);
 
-    if (s_ModMapIt == m_LoadedMods.end())
-        return;
+        const auto s_ModMapIt = m_LoadedMods.find(s_Name);
+
+        if (s_ModMapIt == m_LoadedMods.end())
+            return;
+
+        s_Mod = s_ModMapIt->second;
+
+        // Another thread is already unloading it.
+        if (std::erase(m_ModList, s_Mod.PluginInterface) == 0)
+            return;
+    }
 
     Logger::Info("Unloading mod '{}'.", p_Name);
 
-    HookRegistry::ClearDetoursWithContext(s_ModMapIt->second.PluginInterface);
-    EventDispatcherRegistry::ClearPluginListeners(s_ModMapIt->second.PluginInterface);
+    // The mutex must not be held here. This waits for detours and listeners that are still running, and those as well
+    // as the destructor of the mod can use its settings.
+    HookRegistry::ClearDetoursWithContext(s_Mod.PluginInterface);
+    EventDispatcherRegistry::ClearPluginListeners(s_Mod.PluginInterface);
 
-    for (auto it = m_ModList.begin(); it != m_ModList.end();) {
-        if (*it == s_ModMapIt->second.PluginInterface)
-            it = m_ModList.erase(it);
-        else
-            ++it;
+    ModSDK::GetInstance()->OnModUnloading(s_Name, s_Mod.PluginInterface);
+
+    delete s_Mod.PluginInterface;
+
+    {
+        Lock();
+        std::unique_lock s_Lock(m_Mutex, std::adopt_lock);
+        m_LoadedMods.erase(s_Name);
     }
 
-    ModSDK::GetInstance()->OnModUnloading(s_Name, s_ModMapIt->second.PluginInterface);
-
-    delete s_ModMapIt->second.PluginInterface;
-    delete s_ModMapIt->second.Settings;
-    FreeLibrary(s_ModMapIt->second.Module);
-
-    m_LoadedMods.erase(s_ModMapIt);
+    delete s_Mod.Settings;
+    FreeLibrary(s_Mod.Module);
 
     ModSDK::GetInstance()->OnModUnloaded(s_Name);
 }

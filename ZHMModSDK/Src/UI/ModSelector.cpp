@@ -5,6 +5,7 @@
 #include "IModSDK.h"
 #include "ModSDK.h"
 #include "ModLoader.h"
+#include "CallScope.h"
 #include "Util/StringUtils.h"
 
 using namespace UI;
@@ -123,5 +124,10 @@ void ModSelector::ApplySelectedMods() {
         if (s_Mod.Enabled)
             s_Mods.insert(s_Mod.Name);
 
-    ModSDK::GetInstance()->GetModLoader()->SetActiveMods(s_Mods);
+    // The UI is drawn from a hook, and loading or unloading a mod can change the detours of that hook.
+    CallScope::RunOutside(
+        [s_Mods = std::move(s_Mods)] {
+            ModSDK::GetInstance()->GetModLoader()->SetActiveMods(s_Mods);
+        }
+    );
 }
