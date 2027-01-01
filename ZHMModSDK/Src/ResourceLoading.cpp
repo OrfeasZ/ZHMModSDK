@@ -22,6 +22,8 @@ static void WaitForResources() {
 }
 
 void ModSDK::LoadResourceChunkMap() {
+    std::lock_guard s_Lock(m_ResourceIdToChunkMapMutex);
+
     if (m_ResourceIdToChunkMap.size() > 0) {
         return;
     }
@@ -225,9 +227,8 @@ void ModSDK::UnmountChunk(uint32_t p_ChunkIndex, bool p_RemountChunksBelow) {
 }
 
 const TArray<uint32_t>& ModSDK::GetChunkIndicesForRuntimeResourceId(const ZRuntimeResourceID& id) {
-    if (m_ResourceIdToChunkMap.empty()) {
-        LoadResourceChunkMap();
-    }
+    // Don't check if it's empty first, since another thread could still be filling it.
+    LoadResourceChunkMap();
 
     static const TArray<uint32_t> s_Empty;
     auto s_Iterator = m_ResourceIdToChunkMap.find(id);
