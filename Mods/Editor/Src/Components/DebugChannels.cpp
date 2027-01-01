@@ -1221,7 +1221,7 @@ void Editor::GetDebugEntities(const std::shared_ptr<EntityTreeNode>& p_EntityTre
     * in aspect entity and they don't have entity type.
     */
 
-    if (!p_EntityTreeNode ||
+    if (!p_EntityTreeNode || p_EntityTreeNode->IsMirror ||
         IsSpecialEntityTreeNode(p_EntityTreeNode->Entity) ||
         p_EntityTreeNode->IsPendingDeletion.load(std::memory_order_acquire)) {
         return;

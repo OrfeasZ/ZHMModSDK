@@ -23,6 +23,10 @@ struct EntityTreeNode {
     std::atomic<bool> IsPendingDeletion { false };
     bool IsDirectMatch = false;
 
+    // A read-only copy shown under "Spawned entities" for spawned entities that have their own parent.
+    std::shared_ptr<EntityTreeNode> Mirror;
+    bool IsMirror = false;
+
     EntityTreeNode(
         const std::string& p_Name,
         const std::string& p_type,
