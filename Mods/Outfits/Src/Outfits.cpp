@@ -47,16 +47,9 @@ void Outfits::OnDrawUI(const bool p_HasFocus) {
         ImGui::BeginDisabled(m_IsGlobalDataSeason2BrickLoaded);
 
         if (ImGui::Checkbox("Season 2 global outfits", &m_IsGlobalDataSeason2BrickLoaded)) {
-            if (m_IsGlobalDataSeason2BrickLoaded) {
-                m_LoadedGlobalOutfitBricks.erase(
-                    ResId<"[assembly:/_pro/scenes/bricks/globaldata_s2.brick].pc_entitytype">
-                );
-            }
-            else {
-                m_IsGlobalDataSeason2BrickLoaded = LoadGlobalDataBrick(
-                    ResId<"[assembly:/_pro/scenes/bricks/globaldata_s2.brick].pc_entitytype">
-                );
-            }
+            m_IsGlobalDataSeason2BrickLoaded = LoadGlobalDataBrick(
+                ResId<"[assembly:/_pro/scenes/bricks/globaldata_s2.brick].pc_entitytype">
+            );
         }
 
         ImGui::EndDisabled();
@@ -69,16 +62,9 @@ void Outfits::OnDrawUI(const bool p_HasFocus) {
         ImGui::BeginDisabled(m_IsGlobalDataSeason3BrickLoaded);
 
         if (ImGui::Checkbox("Season 3 global outfits", &m_IsGlobalDataSeason3BrickLoaded)) {
-            if (m_IsGlobalDataSeason3BrickLoaded) {
-                m_LoadedGlobalOutfitBricks.erase(
-                    ResId<"[assembly:/_pro/scenes/bricks/globaldata_s3.brick].pc_entitytype">
-                );
-            }
-            else {
-                m_IsGlobalDataSeason3BrickLoaded = LoadGlobalDataBrick(
-                    ResId<"[assembly:/_pro/scenes/bricks/globaldata_s3.brick].pc_entitytype">
-                );
-            }
+            m_IsGlobalDataSeason3BrickLoaded = LoadGlobalDataBrick(
+                ResId<"[assembly:/_pro/scenes/bricks/globaldata_s3.brick].pc_entitytype">
+            );
         }
 
         ImGui::EndDisabled();
@@ -602,6 +588,11 @@ void Outfits::LoadOutfits(const std::vector<std::string>& p_Scenes) {
 void Outfits::LoadOutfits(const ZRuntimeResourceID& p_OutfitBrickRuntimeResourceId) {
     const auto& s_ChunkIndices = SDK()->GetChunkIndicesForRuntimeResourceId(p_OutfitBrickRuntimeResourceId);
 
+    if (s_ChunkIndices.size() == 0) {
+        Logger::Error("[Outfits] Could not find a chunk containing the outfit brick!");
+        return;
+    }
+
     if (!SDK()->IsChunkMounted(s_ChunkIndices[0])) {
         SDK()->MountChunk(s_ChunkIndices[0]);
     }
@@ -614,6 +605,8 @@ void Outfits::LoadOutfits(const ZRuntimeResourceID& p_OutfitBrickRuntimeResource
             std::make_pair(p_OutfitBrickRuntimeResourceId, std::make_pair(s_ResourcePtr, s_EntityRef))
         );
         m_SelectedOutfitBricks.insert(p_OutfitBrickRuntimeResourceId);
+
+        return;
     }
 
     Logger::Error("[Outfits] Failed to load outfit brick!");
@@ -883,11 +876,9 @@ DEFINE_PLUGIN_DETOUR(Outfits, void, ZLevelManager_StartGame, ZLevelManager* th) 
     for (const auto& s_Brick : Globals::Hitman5Module->m_pEntitySceneContext->m_aLoadedBricks) {
         if (s_Brick.m_RuntimeResourceID == ResId<"[assembly:/_pro/scenes/bricks/globaldata_s2.brick].pc_entitytype">) {
             m_IsGlobalDataSeason2BrickLoaded = true;
-            break;
         }
         else if (s_Brick.m_RuntimeResourceID == ResId<"[assembly:/_pro/scenes/bricks/globaldata_s3.brick].pc_entitytype">) {
             m_IsGlobalDataSeason3BrickLoaded = true;
-            break;
         }
     }
 
@@ -897,9 +888,14 @@ DEFINE_PLUGIN_DETOUR(Outfits, void, ZLevelManager_StartGame, ZLevelManager* th) 
 DEFINE_PLUGIN_DETOUR(Outfits, void, OnClearScene, ZEntitySceneContext* th, bool p_FullyUnloadScene) {
     m_SelectedScenes.clear();
     m_LoadedGlobalOutfitBricks.clear();
+    m_IsGlobalDataSeason2BrickLoaded = false;
+    m_IsGlobalDataSeason3BrickLoaded = false;
 
     if (!m_LoadedScenes.empty()) {
-        UnloadOutfits(m_LoadedScenes);
+        // UnloadOutfits removes the scenes from m_LoadedScenes while iterating, so pass a copy.
+        const std::unordered_set<std::string> s_ScenesToUnload = m_LoadedScenes;
+
+        UnloadOutfits(s_ScenesToUnload);
     }
 
     std::vector<ZRuntimeResourceID> s_OutfitBricksToUnload;
