@@ -41,6 +41,16 @@ ThumbnailCache::~ThumbnailCache() {
     if (m_SaveTask.valid()) {
         m_SaveTask.wait();
     }
+
+    ReleaseTextures();
+}
+
+void ThumbnailCache::ReleaseTextures() {
+    for (auto& [s_ResourceId, s_Thumbnail] : m_Thumbnails) {
+        SDK()->DestroyImGuiTexture(s_Thumbnail.Texture, s_Thumbnail.ImGuiTexture);
+    }
+
+    m_Thumbnails.clear();
 }
 
 // Needs m_CachedThumbnailsMutex.
@@ -236,11 +246,7 @@ void ThumbnailCache::Clear() {
         m_CachedThumbnails.emplace();
     }
 
-    for (auto& [s_ResourceId, s_Thumbnail] : m_Thumbnails) {
-        SDK()->DestroyImGuiTexture(s_Thumbnail.Texture, s_Thumbnail.ImGuiTexture);
-    }
-
-    m_Thumbnails.clear();
+    ReleaseTextures();
 
     std::error_code s_Error;
     std::filesystem::remove_all(c_AssetThumbnailFolder, s_Error);

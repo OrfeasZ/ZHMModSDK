@@ -8,7 +8,9 @@
 #include <atomic>
 #include <deque>
 #include <list>
+#include <semaphore>
 #include <shared_mutex>
+#include <thread>
 #include <variant>
 
 #include <SimpleMath.h>
@@ -525,6 +527,7 @@ private:
     );
 
     void OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent);
+    void DestroyPreviewRig();
     void AddPendingDynamicEntities();
     void UpdatePinsDownload();
 
@@ -1178,7 +1181,11 @@ private:
 
     std::mutex m_ChangeQueueMutex;
     std::vector<QueuedChange> m_ChangeQueue;
-    std::thread::id m_UpdateThreadId;
+    std::atomic<std::thread::id> m_UpdateThreadId;
+
+    std::atomic<bool> m_IsUnloading = false;
+    bool m_IsPreviewRigDestroyed = false; // Only used on the update thread.
+    std::binary_semaphore m_PreviewRigDestroyedSignal { 0 };
 
     // Only used on the update thread.
     std::vector<EditStart> m_EditStarts;

@@ -29,6 +29,7 @@ private:
         int LastUsedFrame;
     };
 
+    void ReleaseTextures();
     std::unordered_map<ZRuntimeResourceID, bool>& GetCachedThumbnails();
 
     std::unordered_map<ZRuntimeResourceID, Thumbnail> m_Thumbnails;

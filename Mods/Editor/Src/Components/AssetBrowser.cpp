@@ -47,6 +47,26 @@ void AssetBrowser::OnPlanningPageOpened() {
     m_AssetPreview.Destroy();
 }
 
+// Returns false while the preview is still in use, in which case it has to be called again in the next frame.
+bool AssetBrowser::TryDestroyPreviewRig() {
+    if (!CanDestroyPreview()) {
+        return false;
+    }
+
+    OnClearScene();
+    return true;
+}
+
+// A spawner's item is still pending registration with ZDistanceConditionManager in the
+// frame it's created, so we delete the preview one frame after the wait ends.
+bool AssetBrowser::CanDestroyPreview() {
+    const bool s_MustWait = m_AssetPreview.IsPreviewInUse();
+    const bool s_CanDestroyPreview = !s_MustWait && !m_WasPreviewInUse;
+    m_WasPreviewInUse = s_MustWait;
+
+    return s_CanDestroyPreview;
+}
+
 void AssetBrowser::SetHoverPreview(const ZRuntimeResourceID& p_ResourceId, const std::string& p_Path) {
     std::scoped_lock s_Lock(m_QueueMutex);
     m_HoverRequest = p_ResourceId;
@@ -132,12 +152,7 @@ void AssetBrowser::Update(float p_DeltaSeconds) {
 
     PrefetchQueued();
 
-    const bool s_MustWait = m_AssetPreview.IsPreviewInUse();
-
-    // A spawner's item is still pending registration with ZDistanceConditionManager in the
-    // frame it's created, so we delete the preview one frame after the wait ends.
-    const bool s_CanDestroyPreview = !s_MustWait && !m_WasPreviewInUse;
-    m_WasPreviewInUse = s_MustWait;
+    const bool s_CanDestroyPreview = CanDestroyPreview();
 
     const bool s_HoverChanged = m_CaptureIsHover
         ? s_HoverRequest != m_CaptureResourceId
