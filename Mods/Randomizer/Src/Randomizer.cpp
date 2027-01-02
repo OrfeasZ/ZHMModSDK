@@ -113,6 +113,7 @@ void Randomizer::Init() {
     m_RandomizeWeapons = GetSettingBool("general", "randomize_weapons", true);
 
     m_RepositoryPropSpawnCount = GetSettingInt("general", "number_of_props_to_spawn_in_stashes", 1);
+    m_RepositoryPropSpawnCount = std::max(0, m_RepositoryPropSpawnCount);
 }
 
 void Randomizer::OnDrawMenu() {
@@ -300,6 +301,7 @@ void Randomizer::DrawGeneralTab() {
     ImGui::BeginDisabled(!m_RandomizeProps);
 
     if (ImGui::InputInt("##RepositoryPropSpawnCount", &m_RepositoryPropSpawnCount)) {
+        m_RepositoryPropSpawnCount = std::max(0, m_RepositoryPropSpawnCount);
         SetSettingInt("general", "number_of_props_to_spawn_in_stashes", m_RepositoryPropSpawnCount);
     }
 
@@ -361,6 +363,15 @@ void Randomizer::DrawPropsToSpawnTab() {
                 return;
             }
 
+            m_PropsToSpawn.push_back(std::make_tuple(
+                s_Id,
+                p_Name,
+                m_SpawnInWorld,
+                m_SpawnInStash,
+                m_SpawnInPlayerInventory,
+                m_SpawnInActorInventory
+            ));
+
             if (m_SpawnInWorld) {
                 UpdatePropRepositoryIdListSetting("props_to_spawn", "spawn_in_world");
             }
@@ -376,15 +387,6 @@ void Randomizer::DrawPropsToSpawnTab() {
             if (m_SpawnInActorInventory) {
                 UpdatePropRepositoryIdListSetting("props_to_spawn", "spawn_in_actor_inventory");
             }
-
-            m_PropsToSpawn.push_back(std::make_tuple(
-                s_Id,
-                p_Name,
-                m_SpawnInWorld,
-                m_SpawnInStash,
-                m_SpawnInPlayerInventory,
-                m_SpawnInActorInventory
-            ));
         },
         nullptr,
         [&](const auto& p_Tuple) -> bool {
@@ -477,13 +479,14 @@ void Randomizer::DrawPropsToSpawnTab() {
         ImGui::BeginDisabled(!m_RandomizeProps);
 
         if (ImGui::SmallButton(ICON_MD_DELETE)) {
+            m_PropsToSpawn.erase(m_PropsToSpawn.begin() + i);
+
             UpdatePropRepositoryIdListSetting("props_to_spawn", "spawn_in_world");
             UpdatePropRepositoryIdListSetting("props_to_spawn", "spawn_in_stash");
             UpdatePropRepositoryIdListSetting("props_to_spawn", "spawn_in_player_inventory");
             UpdatePropRepositoryIdListSetting("props_to_spawn", "spawn_in_actor_inventory");
 
-            m_PropsToSpawn.erase(m_PropsToSpawn.begin() + i);
-
+            ImGui::EndDisabled();
             ImGui::PopID();
 
             break;
@@ -594,9 +597,10 @@ void Randomizer::DrawPropsToExcludeTab() {
         if (ImGui::SmallButton(ICON_MD_DELETE)) {
             RemoveSetting("props_to_exclude", Util::StringUtils::ToLowerCase(s_RepositoryId.ToString().c_str()));
 
-            m_PropsToExclude.erase(m_PropsToExclude.begin() + i);
             m_ExcludedPropRepositoryIds.erase(s_RepositoryId);
+            m_PropsToExclude.erase(m_PropsToExclude.begin() + i);
 
+            ImGui::EndDisabled();
             ImGui::PopID();
 
             break;
@@ -954,12 +958,13 @@ void Randomizer::DrawOutfitsToSpawnTab() {
         ImGui::BeginDisabled(!m_RandomizeOutfits);
 
         if (ImGui::SmallButton(ICON_MD_DELETE)) {
+            m_OutfitsToSpawn.erase(m_OutfitsToSpawn.begin() + i);
+
             UpdateOutfitRepositoryIdListSetting("outfits_to_spawn", "spawn_for_player");
             UpdateOutfitRepositoryIdListSetting("outfits_to_spawn", "spawn_for_actor");
             UpdateOutfitRepositoryIdListSetting("outfits_to_spawn", "spawn_for_cloth_bundle");
 
-            m_OutfitsToSpawn.erase(m_OutfitsToSpawn.begin() + i);
-
+            ImGui::EndDisabled();
             ImGui::PopID();
 
             break;
@@ -1063,9 +1068,10 @@ void Randomizer::DrawOutfitsToExcludeTab() {
         if (ImGui::SmallButton(ICON_MD_DELETE)) {
             RemoveSetting("outfits_to_exclude", Util::StringUtils::ToLowerCase(s_RepositoryId.ToString().c_str()));
 
-            m_OutfitsToExclude.erase(m_OutfitsToExclude.begin() + i);
             m_ExcludedOutfitRepositoryIds.erase(s_RepositoryId);
+            m_OutfitsToExclude.erase(m_OutfitsToExclude.begin() + i);
 
+            ImGui::EndDisabled();
             ImGui::PopID();
 
             break;
@@ -1610,24 +1616,28 @@ const int32_t Randomizer::GetRandomCharacterSetIndex(
 const int32_t Randomizer::GetRandomOutfitVariationIndex(
     const TArray<TEntityRef<ZOutfitVariation>> p_Variations
 ) {
-    std::vector<ZRuntimeResourceID> s_OutfitVariations;
+    std::vector<int32_t> s_VariationIndices;
 
-    s_OutfitVariations.reserve(p_Variations.size());
+    s_VariationIndices.reserve(p_Variations.size());
 
-    for (const auto& s_Variation : p_Variations) {
-        if (s_Variation.m_pInterfaceRef->m_Outfit != -1) {
-            s_OutfitVariations.push_back(s_Variation.m_pInterfaceRef->m_Outfit);
+    for (size_t i = 0; i < p_Variations.size(); ++i) {
+        if (p_Variations[i].m_pInterfaceRef->m_Outfit != -1) {
+            s_VariationIndices.push_back(static_cast<int32_t>(i));
         }
+    }
+
+    if (s_VariationIndices.empty()) {
+        return 0;
     }
 
     static std::mt19937 s_RandomEngine{ std::random_device{}() };
 
     std::uniform_int_distribution<size_t> s_Distribution(
         0,
-        s_OutfitVariations.size() - 1
+        s_VariationIndices.size() - 1
     );
 
-    return s_Distribution(s_RandomEngine);
+    return s_VariationIndices[s_Distribution(s_RandomEngine)];
 }
 
 void Randomizer::LoadCategoriesFromSettings() {
@@ -1677,24 +1687,12 @@ void Randomizer::LoadPropsToSpawnFromSettings() {
     }
 
     for (const auto& [s_RepositoryId, s_Name, s_IsWeapon, s_InventoryCategoryIcon] : m_AllRepositoryProps) {
-        bool s_SpawnInWorld = false;
-        bool s_SpawnInStash = false;
-        bool s_SpawnInPlayerInventory = false;
-        bool s_SpawnInActorInventory = false;
+        const bool s_SpawnInWorld = s_PropsToSpawnInWorld.contains(s_RepositoryId);
+        const bool s_SpawnInStash = s_PropsToSpawnInStash.contains(s_RepositoryId);
+        const bool s_SpawnInPlayerInventory = s_PropsToSpawnInPlayerInventory.contains(s_RepositoryId);
+        const bool s_SpawnInActorInventory = s_PropsToSpawnInActorInventory.contains(s_RepositoryId);
 
-        if (s_PropsToSpawnInWorld.contains(s_RepositoryId)) {
-            s_SpawnInWorld = true;
-        }
-        else if (s_PropsToSpawnInWorld.contains(s_RepositoryId)) {
-            s_SpawnInStash = true;
-        }
-        else if (s_PropsToSpawnInWorld.contains(s_RepositoryId)) {
-            s_SpawnInPlayerInventory = true;
-        }
-        else if (s_PropsToSpawnInWorld.contains(s_RepositoryId)) {
-            s_SpawnInActorInventory = true;
-        }
-        else {
+        if (!s_SpawnInWorld && !s_SpawnInStash && !s_SpawnInPlayerInventory && !s_SpawnInActorInventory) {
             continue;
         }
 
@@ -1758,8 +1756,8 @@ void Randomizer::LoadOutfitSettings() {
     m_RandomizeCivilianOutfit = GetSettingBool("outfits", "randomize_civilian_outfit", true);
     m_RandomizeGuardOutfit = GetSettingBool("outfits", "randomize_guard_outfit", true);
 
-    m_RandomizeCharacterSetIndex = GetSettingBool("outfits", "randomize_civilian_outfit", true);
-    m_RandomizeOutfitVariation = GetSettingBool("outfits", "randomize_guard_outfit", true);
+    m_RandomizeCharacterSetIndex = GetSettingBool("outfits", "randomize_character_set_index", true);
+    m_RandomizeOutfitVariation = GetSettingBool("outfits", "randomize_outfit_variation", true);
 }
 
 void Randomizer::LoadOutfitsFromOtherScenesFromSettings() {
@@ -1823,20 +1821,11 @@ void Randomizer::LoadOutfitsToSpawnFromSettings() {
     }
 
     for (const auto& [s_RepositoryId, s_Name] : m_AllRepositoryOutfits) {
-        bool s_SpawnForPlayer = false;
-        bool s_SpawnForActor = false;
-        bool s_SpawnForClothBundle = false;
+        const bool s_SpawnForPlayer = s_OufitsToSpawnForPlayer.contains(s_RepositoryId);
+        const bool s_SpawnForActor = s_OufitsToSpawnForActor.contains(s_RepositoryId);
+        const bool s_SpawnForClothBundle = s_OufitsToSpawnForClothBundle.contains(s_RepositoryId);
 
-        if (s_OufitsToSpawnForPlayer.contains(s_RepositoryId)) {
-            s_SpawnForPlayer = true;
-        }
-        else if (s_OufitsToSpawnForActor.contains(s_RepositoryId)) {
-            s_SpawnForActor = true;
-        }
-        else if (s_OufitsToSpawnForClothBundle.contains(s_RepositoryId)) {
-            s_SpawnForClothBundle = true;
-        }
-        else {
+        if (!s_SpawnForPlayer && !s_SpawnForActor && !s_SpawnForClothBundle) {
             continue;
         }
 
@@ -2335,6 +2324,8 @@ void Randomizer::UnloadOutfits() {
             s_ExternalRefs
         );
     }
+
+    m_LoadedOutfitBricks.clear();
 }
 
 std::string Randomizer::ToEntityTemplatePath(const std::string_view p_ScenePath) {
@@ -2495,6 +2486,8 @@ bool Randomizer::HasBonesAndCollisionResourceProperty(const ZRuntimeResourceID& 
 }
 
 void Randomizer::FindAndMountChunksForOutfitsToSpawn(const ZString& p_CurrentSceneResource) {
+    m_OutfitBricksToLoad.clear();
+
     std::unordered_set<ZRepositoryID> s_OutfitsToFind;
 
     for (const auto& s_OutfitToSpawn : m_OutfitsToSpawn) {
@@ -2756,7 +2749,7 @@ DEFINE_PLUGIN_DETOUR(Randomizer, void, ZLevelManager_StartGame, ZLevelManager* t
         s_AgencyPickupInfo.m_aItemIds.clear();
     }
 
-    if (m_RandomizeOutfitsFromOtherScenes && m_RandomizeSeason2GlobalOutfits || m_RandomizeSeason3GlobalOutfits) {
+    if (m_RandomizeOutfitsFromOtherScenes && (m_RandomizeSeason2GlobalOutfits || m_RandomizeSeason3GlobalOutfits)) {
         bool m_IsGlobalDataSeason2BrickLoaded = false;
         bool m_IsGlobalDataSeason3BrickLoaded = false;
 
@@ -2764,12 +2757,10 @@ DEFINE_PLUGIN_DETOUR(Randomizer, void, ZLevelManager_StartGame, ZLevelManager* t
             if (m_RandomizeSeason2GlobalOutfits &&
                 s_Brick.m_RuntimeResourceID == ResId<"[assembly:/_pro/scenes/bricks/globaldata_s2.brick].pc_entitytype">) {
                 m_IsGlobalDataSeason2BrickLoaded = true;
-                break;
             }
             else if (m_RandomizeSeason3GlobalOutfits &&
                 s_Brick.m_RuntimeResourceID == ResId<"[assembly:/_pro/scenes/bricks/globaldata_s3.brick].pc_entitytype">) {
                 m_IsGlobalDataSeason3BrickLoaded = true;
-                break;
             }
         }
 
@@ -3054,9 +3045,7 @@ DEFINE_PLUGIN_DETOUR(
     auto s_Iterator = s_ContentKitManager->m_repositoryGlobalOutfitKits.find(s_RandomId);
 
     if (s_Iterator == s_ContentKitManager->m_repositoryGlobalOutfitKits.end()) {
-        p_Hook->CallOriginal(result, mat, s_RandomId, nOutfitVariation, nOutfitCharset, bSpawnedByHitman, bEnableOutfitModifiers);
-
-        return HookResult<TEntityRef<ZClothBundleEntity>*>(HookAction::Return(), &result);
+        return HookResult<TEntityRef<ZClothBundleEntity>*>(HookAction::Continue());
     }
 
     TEntityRef<ZGlobalOutfitKit> s_GlobalOutfitKit = s_Iterator->second;
@@ -3079,7 +3068,7 @@ DEFINE_PLUGIN_DETOUR(
         }
     }
 
-    p_Hook->CallOriginal(result, mat, s_RandomId, nOutfitVariation, nOutfitCharset, bSpawnedByHitman, bEnableOutfitModifiers);
+    p_Hook->CallOriginal(result, mat, s_RandomId, s_VariationIndex, s_CharacterSetIndex, bSpawnedByHitman, bEnableOutfitModifiers);
 
     return HookResult<TEntityRef<ZClothBundleEntity>*>(HookAction::Return(), &result);
 }
