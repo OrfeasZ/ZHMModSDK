@@ -296,6 +296,10 @@ void OnlineTools::DrawSettingsWindow() {
                     m_DefaultDomain = -1;
                     SetSettingInt("domains", "default", -1);
                 }
+                else if (m_DefaultDomain > static_cast<int64_t>(i)) {
+                    --m_DefaultDomain;
+                    SetSettingInt("domains", "default", m_DefaultDomain);
+                }
 
                 if (m_Domains.size() == 0)
                     RemoveSetting("domains", "saved");

@@ -326,6 +326,8 @@ void Player::OnDrawUI(const bool p_HasFocus) {
 
         if (ImGui::Button("Get nearest actor's outfit")) {
             const ZSpatialEntity* s_HitmanSpatialEntity = s_LocalHitman.m_entityRef.QueryInterface<ZSpatialEntity>();
+            const ZActor* s_NearestActor = nullptr;
+            float s_NearestDistance = 3.0f;
 
             for (int i = 0; i < *Globals::NextActorId; ++i) {
                 ZActor* actor = Globals::ActorManager->m_activatedActors[i].m_pInterfaceRef;
@@ -339,17 +341,20 @@ void Player::OnDrawUI(const bool p_HasFocus) {
                     Trans;
                 const float s_Distance = sqrt(s_Offset.x * s_Offset.x + s_Offset.y * s_Offset.y + s_Offset.z * s_Offset.z);
 
-                if (s_Distance <= 3.0f) {
-                    EquipOutfit(
-                        actor->m_rOutfit,
-                        actor->m_nOutfitCharset,
-                        s_CurrentCharSetCharacterType3.data(),
-                        actor->m_nOutfitVariation,
-                        s_LocalHitman.m_pInterfaceRef
-                    );
-
-                    break;
+                if (s_Distance <= s_NearestDistance) {
+                    s_NearestActor = actor;
+                    s_NearestDistance = s_Distance;
                 }
+            }
+
+            if (s_NearestActor) {
+                EquipOutfit(
+                    s_NearestActor->m_rOutfit,
+                    s_NearestActor->m_nOutfitCharset,
+                    s_CurrentCharSetCharacterType3.data(),
+                    s_NearestActor->m_nOutfitVariation,
+                    s_LocalHitman.m_pInterfaceRef
+                );
             }
         }
 
@@ -636,17 +641,20 @@ DEFINE_PLUGIN_DETOUR(Player, void, ZHM5ItemWeapon_SetBulletsInMagazine, IFirearm
 
         const eAmmoType s_AmmoType = th->GetAmmoType();
 
-        uint32 s_AmmoInPocket = Functions::ZCharacterSubcontrollerInventory_GetAmmoInPocketForType->Call(
+        const uint32 s_AmmoInPocket = Functions::ZCharacterSubcontrollerInventory_GetAmmoInPocketForType->Call(
             s_Inventory,
             s_AmmoType
         );
 
         if (s_AmmoInPocket > 0) {
-            s_AmmoInPocket -= s_HM5ItemWeapon->GetMagazineCapacity();
+            const uint32 s_BulletsToLoad = std::min(
+                s_AmmoInPocket,
+                static_cast<uint32>(s_HM5ItemWeapon->GetMagazineCapacity())
+            );
 
-            s_Inventory->m_nAmmoInPocket[static_cast<size_t>(s_AmmoType)] = s_AmmoInPocket;
+            s_Inventory->m_nAmmoInPocket[static_cast<size_t>(s_AmmoType)] = s_AmmoInPocket - s_BulletsToLoad;
 
-            nBullets = s_HM5ItemWeapon->GetMagazineCapacity();
+            nBullets = s_BulletsToLoad;
         }
     }
     else {

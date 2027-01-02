@@ -18,7 +18,7 @@ DebugCheckKeyEntityEnabler::~DebugCheckKeyEntityEnabler() {
     }
 
     if (!SDK()->PatchCode(
-        "\x80\x7B\x19\x00\x0F\x84\x00\x00\x00\x00\x84\xC9", "xxx?xx????xx", &code, sizeof(code2), 3
+        "\x80\x7B\x19\x00\x0F\x84\x00\x00\x00\x00\x84\xC9", "xxx?xx????xx", &code2, sizeof(code2), 3
     )) {
         Logger::Error("[DebugCheckKeyEntityEnabler] Could not patch ZDebugCheckKeyEntity::FrameUpdate.");
     }

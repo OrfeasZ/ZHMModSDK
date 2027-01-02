@@ -29,6 +29,12 @@ Noclip::Noclip() :
 Noclip::~Noclip() {
     const ZMemberDelegate<Noclip, void(const SGameUpdateEvent&)> s_Delegate(this, &Noclip::OnFrameUpdate);
     Globals::GameLoopManager->UnregisterFrameUpdate(s_Delegate, 1, EUpdateMode::eUpdatePlayMode);
+
+    // Give movement back to the player when unloading with noclip active.
+    if (m_NoclipEnabled && m_HM5CrippleBoxEntity) {
+        m_NoclipEnabled = false;
+        TogglePlayerMovement();
+    }
 }
 
 void Noclip::OnEngineInitialized() {
@@ -129,16 +135,16 @@ void Noclip::TogglePlayerMovement() {
         return;
     }
 
-    bool s_IsHM5CrippleBoxEntityCreated = m_HM5CrippleBoxEntity;
-
-    if (!s_IsHM5CrippleBoxEntityCreated) {
-        s_IsHM5CrippleBoxEntityCreated = CreateHM5CrippleBoxEntity();
+    if (!m_HM5CrippleBoxEntity) {
+        if (!CreateHM5CrippleBoxEntity()) {
+            return;
+        }
 
         ZHM5CrippleBox* s_HM5CrippleBox = m_HM5CrippleBoxEntity.QueryInterface<ZHM5CrippleBox>();
 
         s_HM5CrippleBox->m_bActivateOnStart = true;
         s_HM5CrippleBox->m_rHitmanCharacter = s_LocalHitman;
-        s_HM5CrippleBox->m_bMovementAllowed = false;
+        s_HM5CrippleBox->m_bMovementAllowed = !m_NoclipEnabled;
 
         s_HM5CrippleBox->Activate(0);
     }

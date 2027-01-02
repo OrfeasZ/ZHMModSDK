@@ -90,25 +90,8 @@ FreeCam::~FreeCam() {
     Globals::GameLoopManager->UnregisterFrameUpdate(s_Delegate, 1, EUpdateMode::eUpdatePlayMode);
 
     // Reset the camera to default when unloading with freecam active.
-    if (m_FreeCamActive) {
-        TEntityRef<IRenderDestinationEntity> s_RenderDest;
-        Functions::ZCameraManager_GetActiveRenderDestinationEntity->Call(Globals::CameraManager, &s_RenderDest);
-
-        s_RenderDest.m_pInterfaceRef->SetSource(&m_OriginalCam);
-
-        // Enable Hitman input.
-        if (auto s_LocalHitman = SDK()->GetLocalPlayer()) {
-            if (auto* s_InputControl = Functions::ZHM5InputManager_GetInputControlForLocalPlayer->Call(
-                Globals::InputManager
-            )) {
-                Logger::Debug(
-                    "[FreeCam] Got local hitman entity and input control! Enabling input. {} {}", fmt::ptr(s_InputControl),
-                    fmt::ptr(s_LocalHitman.m_pInterfaceRef)
-                );
-                s_InputControl->m_bActive = true;
-            }
-        }
-    }
+    if (m_FreeCamActive)
+        DisableFreeCam();
 }
 
 void FreeCam::Init() {

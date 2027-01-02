@@ -8,6 +8,10 @@
 World::~World() {
     const ZMemberDelegate<World, void(const SGameUpdateEvent&)> s_Delegate(this, &World::OnFrameUpdate);
     Globals::GameLoopManager->UnregisterFrameUpdate(s_Delegate, 1, EUpdateMode::eUpdatePlayMode);
+
+    if (m_IsTimeMultiplierEnabled) {
+        Globals::GameTimeManager->m_fGameTimeMultiplier = 1.0f;
+    }
 }
 
 void World::OnEngineInitialized() {

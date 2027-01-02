@@ -169,6 +169,8 @@ void Assets::OnDrawUI(bool p_HasFocus) {
                 const auto& p_Pair) {
                     s_RepositoryId = p_Pair.first;
                     s_GlobalOutfitKit = p_Pair.second;
+                    s_CurrentCharacterSetIndex = 0;
+                    s_CurrentOutfitVariationIndex = 0;
             },
             nullptr,
             [](auto& p_Pair) -> bool {
