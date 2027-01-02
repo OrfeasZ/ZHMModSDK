@@ -35,8 +35,14 @@ void WakingUpNpcs::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
     for (int i = 0; i < *Globals::NextActorId; ++i) {
         auto* s_Actor = Globals::ActorManager->m_activatedActors[i].m_pInterfaceRef;
 
+        // Forget NPCs that are no longer pacified, so that they get a new timer if they are pacified again.
+        if (!s_Actor->IsPacified()) {
+            m_PacifiedTimes.erase(s_Actor);
+            continue;
+        }
+
         // Process NPCs that are pacified (knocked out) and are not hidden (or being hidden) in a container.
-        if (s_Actor->IsPacified() && !s_Actor->m_bBodyHidden && !s_Actor->m_bIsBeingDumped) {
+        if (!s_Actor->m_bBodyHidden && !s_Actor->m_bIsBeingDumped) {
             auto it = m_PacifiedTimes.find(s_Actor);
 
             if (it == m_PacifiedTimes.end()) {
