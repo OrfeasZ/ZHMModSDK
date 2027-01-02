@@ -121,6 +121,7 @@ DEFINE_PLUGIN_DETOUR(DiscordRichPresence, void, ZLevelManager_StartGame, ZLevelM
 
     ZString s_Location;
     ZString s_Title;
+    std::string s_ContractType;
 
     if (!Globals::ContractsManager->m_contractContext.m_sLocationId.IsEmpty()) {
         std::string s_LocationKey = std::format("UI_{}_CITY", Globals::ContractsManager->m_contractContext.m_sLocationId.c_str());
@@ -181,8 +182,11 @@ DEFINE_PLUGIN_DETOUR(DiscordRichPresence, void, ZLevelManager_StartGame, ZLevelM
 
                             Logger::Error("[DiscordRichPresence] Missing UI text for title key: {}!", s_TitleKey->c_str());
                         }
-
-                        break;
+                    }
+                    else if (s_MetadataEntry.sKey == "Type") {
+                        if (const auto* s_Type = s_MetadataEntry.value.As<ZString>()) {
+                            s_ContractType = std::string(s_Type->c_str(), s_Type->size());
+                        }
                     }
                 }
 
@@ -207,10 +211,27 @@ DEFINE_PLUGIN_DETOUR(DiscordRichPresence, void, ZLevelManager_StartGame, ZLevelM
     }
     else {
         auto s_GameModeIt = m_TypeToGameMode.find(s_SceneInitParameters.m_Type.c_str());
-        std::string s_GameMode = s_GameModeIt == m_TypeToGameMode.end() ? "ERR_UNKNOWN_GAMEMODE" : s_GameModeIt->second;
+
+        // The scene type isn't always one we know, so fall back to the type of the active contract.
+        if (s_GameModeIt == m_TypeToGameMode.end()) {
+            s_GameModeIt = m_TypeToGameMode.find(s_ContractType);
+        }
+
+        std::string s_GameMode;
+
+        if (s_GameModeIt != m_TypeToGameMode.end()) {
+            s_GameMode = s_GameModeIt->second;
+        }
+        else {
+            Logger::Error(
+                "[DiscordRichPresence] Unknown game mode! Scene type: '{}', contract type: '{}'.",
+                s_SceneInitParameters.m_Type, s_ContractType
+            );
+        }
 
         s_Action = s_Title.c_str();
-        s_Details = "Playing " + s_GameMode + " in " + s_Location.c_str();
+        s_Details = s_GameMode.empty() ? "Playing in " : "Playing " + s_GameMode + " in ";
+        s_Details += s_Location.c_str();
 
         s_ImageKey = GetActivityImageKey(
             s_GameMode,
