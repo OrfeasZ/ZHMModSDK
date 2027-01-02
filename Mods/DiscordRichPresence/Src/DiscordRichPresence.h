@@ -21,7 +21,17 @@ private:
 
     std::string NormalizeAssetKey(std::string p_Name);
 
-    std::string GetActivityImageKey(const std::string& p_GameMode, std::string p_Location, std::string p_Title);
+    std::string GetContractImageKey(std::string p_TitleKey);
+
+    std::string GetLocationImageKey(std::string p_LocationId);
+
+    std::string GetActivityImageKey(
+        const std::string& p_GameMode,
+        const std::string& p_LocationId,
+        const std::string& p_TitleKey,
+        std::string p_Location,
+        std::string p_Title
+    );
 
     DECLARE_PLUGIN_DETOUR(DiscordRichPresence, void, ZLevelManager_StartGame, ZLevelManager* th);
 
